@@ -1,0 +1,2293 @@
+document.addEventListener("DOMContentLoaded", () => {
+  initializeThemeToggle();
+  initializeOnboarding();
+  initializeBackgroundScene();
+  initializeFeatureCardTilt();
+
+  const scoreboard = document.querySelector("[data-scoreboard]");
+  if (scoreboard?.dataset.matchId) {
+    initializeScoreboard(scoreboard);
+  }
+
+  const rotation = document.querySelector("[data-rotation]");
+  if (rotation) {
+    initializeRotation(rotation);
+  }
+
+  const teamsPage = document.querySelector("[data-teams-page]");
+  if (teamsPage) {
+    initializeTeamsPage(teamsPage);
+  }
+
+  const teamDetail = document.querySelector("[data-team-detail]");
+  if (teamDetail) {
+    initializeTeamDetail(teamDetail);
+  }
+
+  const playerStats = document.querySelector("[data-player-stats]");
+  if (playerStats) {
+    initializePlayerStats(playerStats);
+  }
+
+  initializeRuleHighlights();
+  initializeRulesPagination();
+});
+
+function initializeThemeToggle() {
+  const root = document.documentElement;
+  const toggle = document.querySelector("[data-theme-toggle]");
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+
+  function applyTheme(theme, persist) {
+    const selectedTheme = theme === "dark" ? "dark" : "light";
+    root.dataset.theme = selectedTheme;
+    if (themeColor) {
+      themeColor.content = selectedTheme === "dark" ? "#10191f" : "#f1f5f5";
+    }
+    if (toggle) {
+      const nextTheme = selectedTheme === "dark" ? "light" : "dark";
+      const label = `Switch to ${nextTheme} mode`;
+      toggle.setAttribute("aria-label", label);
+      toggle.setAttribute("title", label);
+      toggle.setAttribute("aria-pressed", String(selectedTheme === "dark"));
+    }
+    if (persist) {
+      try {
+        window.localStorage.setItem("volleymaster-theme", selectedTheme);
+      } catch {
+        // Keep the current page usable when browser storage is unavailable.
+      }
+    }
+  }
+
+  applyTheme(root.dataset.theme, false);
+  toggle?.addEventListener("click", () => {
+    applyTheme(root.dataset.theme === "dark" ? "light" : "dark", true);
+  });
+}
+
+function initializeOnboarding() {
+  const page = document.querySelector("[data-site-backdrop]");
+  if (page?.dataset.pageEndpoint !== "index") {
+    return;
+  }
+
+  const storageKey = "volleymaster-onboarding-v1";
+  try {
+    if (window.localStorage.getItem(storageKey) === "complete") {
+      return;
+    }
+  } catch {
+    // The tour can still run for this visit when browser storage is unavailable.
+  }
+
+  if (typeof window.introJs !== "function") {
+    return;
+  }
+
+  const steps = [
+    {
+      element: document.querySelector("#onboarding-add-team"),
+      title: "Add your first team",
+      intro: "Open team management to add a team and start building its roster.",
+    },
+    {
+      element: document.querySelector("#onboarding-scoreboard-nav"),
+      title: "Scoreboard",
+      intro: "Track points, sets, service, and match history from the scoreboard.",
+    },
+    {
+      element: document.querySelector("#onboarding-rotation-nav"),
+      title: "Rotation",
+      intro: "Set each lineup, rotate players, and manage substitutes on the court.",
+    },
+  ];
+  if (steps.some((step) => !step.element)) {
+    return;
+  }
+
+  const mobileNavigation = document.querySelector("#mainNavigation");
+  const openNavigationForTour =
+    window.matchMedia("(max-width: 991.98px)").matches
+    && mobileNavigation
+    && !mobileNavigation.classList.contains("show")
+    && window.bootstrap?.Collapse;
+
+  let navigationOpenedForTour = false;
+  let tourFinished = false;
+  const markTourFinished = () => {
+    if (tourFinished) {
+      return;
+    }
+    tourFinished = true;
+    try {
+      window.localStorage.setItem(storageKey, "complete");
+    } catch {
+      // The tour still completes normally when browser storage is unavailable.
+    }
+    if (navigationOpenedForTour) {
+      window.bootstrap.Collapse.getOrCreateInstance(mobileNavigation, { toggle: false }).hide();
+    }
+  };
+
+  const tour = window.introJs.tour();
+  tour
+    .setOptions({
+      steps,
+      nextLabel: "Next",
+      prevLabel: "Back",
+      skipLabel: "Skip",
+      doneLabel: "Finish",
+      showProgress: true,
+      showBullets: false,
+      scrollToElement: true,
+      exitOnOverlayClick: false,
+    })
+    .onComplete(markTourFinished)
+    .onExit(markTourFinished)
+    .onSkip(markTourFinished);
+
+  const startTour = () => {
+    void tour.start();
+  };
+
+  if (openNavigationForTour) {
+    navigationOpenedForTour = true;
+    mobileNavigation.addEventListener("shown.bs.collapse", startTour, { once: true });
+    window.bootstrap.Collapse.getOrCreateInstance(mobileNavigation, { toggle: false }).show();
+    return;
+  }
+
+  startTour();
+}
+
+let scoreboardAudioContext = null;
+
+function prepareScoreboardAudio() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    return null;
+  }
+
+  try {
+    scoreboardAudioContext ??= new AudioContextClass();
+    if (scoreboardAudioContext.state === "suspended") {
+      void scoreboardAudioContext.resume().catch(() => {});
+    }
+    return scoreboardAudioContext;
+  } catch {
+    return null;
+  }
+}
+
+function playBeep(frequency, duration) {
+  if (!Number.isFinite(frequency) || !Number.isFinite(duration)) {
+    return;
+  }
+
+  const audioContext = prepareScoreboardAudio();
+  if (!audioContext) {
+    return;
+  }
+
+  try {
+    const startTime = audioContext.currentTime;
+    const endTime = startTime + Math.max(20, duration) / 1000;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(frequency, startTime);
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.16, startTime + 0.012);
+    gain.gain.setValueAtTime(0.16, Math.max(startTime + 0.013, endTime - 0.025));
+    gain.gain.exponentialRampToValueAtTime(0.0001, endTime);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(startTime);
+    oscillator.stop(endTime + 0.01);
+    oscillator.addEventListener("ended", () => {
+      oscillator.disconnect();
+      gain.disconnect();
+    }, { once: true });
+  } catch (error) {
+    console.warn("Web Audio feedback is unavailable.", error);
+  }
+}
+
+function playDoubleBeep(firstFrequency, secondFrequency) {
+  playBeep(firstFrequency, 110);
+  window.setTimeout(() => playBeep(secondFrequency, 150), 145);
+}
+
+function initializeBackgroundScene() {
+  const scene = document.querySelector("[data-site-backdrop]");
+  if (!scene) {
+    return;
+  }
+
+  const backgroundImage = scene.querySelector("[data-background-image]");
+  const backgrounds = JSON.parse(scene.dataset.backgroundImages || "[]");
+  const pageBackgrounds = {
+    index: 0,
+    teams: 1,
+    team_detail: 1,
+    scoreboard: 2,
+    rotation: 3,
+    rules: 4,
+  };
+  const backgroundIndex = pageBackgrounds[scene.dataset.pageEndpoint] ?? 0;
+
+  if (backgroundImage && backgrounds[backgroundIndex]) {
+    backgroundImage.style.backgroundImage = `url("${backgrounds[backgroundIndex]}")`;
+  }
+
+  const particleCanvas = scene.querySelector("[data-webgl-particles]");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const particlesContainer = scene.querySelector("#particles-js");
+  let homepageParticlesInitialized = false;
+
+  if (
+    scene.dataset.pageEndpoint === "index"
+    && !reducedMotion
+    && typeof window.particlesJS === "function"
+  ) {
+    try {
+      initializeHomepageParticles();
+      homepageParticlesInitialized = Boolean(particlesContainer?.querySelector("canvas"));
+    } catch {
+      particlesContainer?.replaceChildren();
+    }
+  }
+
+  if (particleCanvas && !homepageParticlesInitialized) {
+    initializeParticleField(particleCanvas);
+  }
+}
+
+function initializeHomepageParticles() {
+  const container = document.querySelector("#particles-js");
+  if (!container || typeof window.particlesJS !== "function") {
+    return;
+  }
+
+  window.particlesJS("particles-js", {
+    particles: {
+      number: {
+        value: 58,
+        density: { enable: true, value_area: 1050 },
+      },
+      color: { value: ["#4bd3d9", "#78a9ff", "#d5ee69"] },
+      shape: {
+        type: "circle",
+        stroke: { width: 0, color: "#000000" },
+      },
+      opacity: {
+        value: 0.62,
+        random: true,
+        anim: { enable: true, speed: 0.65, opacity_min: 0.12, sync: false },
+      },
+      size: {
+        value: 3,
+        random: true,
+        anim: { enable: false },
+      },
+      line_linked: {
+        enable: true,
+        distance: 132,
+        color: "#4bd3d9",
+        opacity: 0.25,
+        width: 1,
+      },
+      move: {
+        enable: true,
+        speed: 0.7,
+        direction: "none",
+        random: true,
+        straight: false,
+        out_mode: "out",
+        bounce: false,
+        attract: { enable: false, rotateX: 600, rotateY: 1200 },
+      },
+    },
+    interactivity: {
+      detect_on: "canvas",
+      events: {
+        onhover: { enable: false, mode: "grab" },
+        onclick: { enable: false, mode: "push" },
+        resize: true,
+      },
+      modes: {
+        grab: { distance: 140, line_linked: { opacity: 0.25 } },
+        push: { particles_nb: 2 },
+      },
+    },
+    retina_detect: true,
+  });
+}
+
+function initializeFeatureCardTilt() {
+  const supportsHoverTilt = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!supportsHoverTilt || reducedMotion) {
+    return;
+  }
+
+  document.querySelectorAll("[data-card-tilt]").forEach((card) => {
+    function resetTilt() {
+      card.style.removeProperty("--card-tilt-x");
+      card.style.removeProperty("--card-tilt-y");
+      card.style.removeProperty("--card-lift");
+    }
+
+    card.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse") {
+        return;
+      }
+      const bounds = card.getBoundingClientRect();
+      const horizontal = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+      const vertical = ((event.clientY - bounds.top) / bounds.height) * 2 - 1;
+      card.style.setProperty("--card-tilt-x", `${(-vertical * 8).toFixed(2)}deg`);
+      card.style.setProperty("--card-tilt-y", `${(horizontal * 10).toFixed(2)}deg`);
+      card.style.setProperty("--card-lift", "-9px");
+    });
+    card.addEventListener("pointerleave", resetTilt);
+    card.addEventListener("pointercancel", resetTilt);
+  });
+}
+
+function initializeParticleField(canvas) {
+  const gl = canvas.getContext("webgl", {
+    alpha: true,
+    antialias: false,
+    powerPreference: "low-power",
+  });
+  if (!gl) {
+    return;
+  }
+
+  const vertexSource = `
+    attribute vec2 a_position;
+    attribute float a_phase;
+    attribute float a_size;
+    uniform float u_time;
+    uniform float u_pixel_ratio;
+    uniform vec2 u_resolution;
+    varying float v_brightness;
+    varying float v_tint;
+
+    void main() {
+      vec2 position = a_position;
+      float drift = sin(u_time * 0.16 + a_phase * 6.28318) * 0.012;
+      position.x += drift * u_resolution.y / max(u_resolution.x, 1.0);
+      position.y = mod(position.y + 1.0 + u_time * (0.012 + a_phase * 0.018), 2.0) - 1.0;
+      gl_Position = vec4(position, 0.0, 1.0);
+      float pulse = 0.78 + 0.22 * sin(u_time * 0.8 + a_phase * 6.28318);
+      gl_PointSize = a_size * u_pixel_ratio * pulse;
+      v_brightness = 0.55 + 0.35 * a_phase;
+      v_tint = a_phase;
+    }
+  `;
+  const fragmentSource = `
+    precision mediump float;
+    varying float v_brightness;
+    varying float v_tint;
+
+    void main() {
+      float distanceFromCenter = length(gl_PointCoord - vec2(0.5)) * 2.0;
+      float glow = 1.0 - smoothstep(0.08, 1.0, distanceFromCenter);
+      vec3 cyan = vec3(0.24, 0.82, 0.86);
+      vec3 lime = vec3(0.78, 0.92, 0.43);
+      vec3 color = mix(cyan, lime, smoothstep(0.72, 1.0, v_tint));
+      gl_FragColor = vec4(color, glow * v_brightness * 0.38);
+    }
+  `;
+  const program = createParticleProgram(gl, vertexSource, fragmentSource);
+  if (!program) {
+    return;
+  }
+
+  const particleCount = 84;
+  const particleData = new Float32Array(particleCount * 4);
+  let randomSeed = 48321;
+  const random = () => {
+    randomSeed = (randomSeed * 1664525 + 1013904223) % 4294967296;
+    return randomSeed / 4294967296;
+  };
+
+  for (let index = 0; index < particleCount; index += 1) {
+    const offset = index * 4;
+    particleData[offset] = random() * 2 - 1;
+    particleData[offset + 1] = random() * 2 - 1;
+    particleData[offset + 2] = random();
+    particleData[offset + 3] = 1.2 + random() * 2.1;
+  }
+
+  const particleBuffer = gl.createBuffer();
+  if (!particleBuffer) {
+    return;
+  }
+
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, particleBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, particleData, gl.STATIC_DRAW);
+
+  const positionLocation = gl.getAttribLocation(program, "a_position");
+  const phaseLocation = gl.getAttribLocation(program, "a_phase");
+  const sizeLocation = gl.getAttribLocation(program, "a_size");
+  const timeLocation = gl.getUniformLocation(program, "u_time");
+  const pixelRatioLocation = gl.getUniformLocation(program, "u_pixel_ratio");
+  const resolutionLocation = gl.getUniformLocation(program, "u_resolution");
+
+  gl.enableVertexAttribArray(positionLocation);
+  gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 16, 0);
+  gl.enableVertexAttribArray(phaseLocation);
+  gl.vertexAttribPointer(phaseLocation, 1, gl.FLOAT, false, 16, 8);
+  gl.enableVertexAttribArray(sizeLocation);
+  gl.vertexAttribPointer(sizeLocation, 1, gl.FLOAT, false, 16, 12);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
+  let frameId = 0;
+  let pixelRatio = 1;
+  let startTime = performance.now();
+  const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function resizeCanvas() {
+    pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+    const width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
+    const height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    gl.viewport(0, 0, width, height);
+    gl.uniform2f(resolutionLocation, width, height);
+    gl.uniform1f(pixelRatioLocation, pixelRatio);
+  }
+
+  function draw(timestamp) {
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform1f(timeLocation, motionPreference.matches ? 0 : (timestamp - startTime) / 1000);
+    gl.drawArrays(gl.POINTS, 0, particleCount);
+  }
+
+  function animate(timestamp) {
+    draw(timestamp);
+    frameId = window.requestAnimationFrame(animate);
+  }
+
+  function syncAnimation() {
+    if (frameId) {
+      window.cancelAnimationFrame(frameId);
+      frameId = 0;
+    }
+
+    if (motionPreference.matches || document.hidden) {
+      draw(performance.now());
+      return;
+    }
+
+    startTime = performance.now();
+    frameId = window.requestAnimationFrame(animate);
+  }
+
+  resizeCanvas();
+  draw(startTime);
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    draw(performance.now());
+  }, { passive: true });
+  document.addEventListener("visibilitychange", syncAnimation);
+  motionPreference.addEventListener("change", syncAnimation);
+  syncAnimation();
+}
+
+function createParticleProgram(gl, vertexSource, fragmentSource) {
+  const vertexShader = createParticleShader(gl, gl.VERTEX_SHADER, vertexSource);
+  const fragmentShader = createParticleShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
+  if (!vertexShader || !fragmentShader) {
+    return null;
+  }
+
+  const program = gl.createProgram();
+  if (!program) {
+    gl.deleteShader(vertexShader);
+    gl.deleteShader(fragmentShader);
+    return null;
+  }
+
+  gl.attachShader(program, vertexShader);
+  gl.attachShader(program, fragmentShader);
+  gl.linkProgram(program);
+  gl.deleteShader(vertexShader);
+  gl.deleteShader(fragmentShader);
+
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.deleteProgram(program);
+    return null;
+  }
+
+  return program;
+}
+
+function createParticleShader(gl, type, source) {
+  const shader = gl.createShader(type);
+  if (!shader) {
+    return null;
+  }
+
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader);
+    return null;
+  }
+
+  return shader;
+}
+
+function initializeScoreboard(scoreboard) {
+  const matchId = Number(scoreboard.dataset.matchId);
+  const scoreEndpoint = scoreboard.dataset.scoreEndpoint;
+  const syncEndpoint = scoreboard.dataset.syncEndpoint;
+  const undoEndpoint = scoreboard.dataset.undoEndpoint;
+  const timerEndpoint = scoreboard.dataset.timerEndpoint;
+  const resetEndpoint = scoreboard.dataset.resetEndpoint;
+  const historyEndpoint = scoreboard.dataset.historyEndpoint;
+  const teamListEndpoint = scoreboard.dataset.teamListEndpoint;
+  const matchTeamsEndpoint = scoreboard.dataset.matchTeamsEndpoint;
+  const setsEndpoint = scoreboard.dataset.setsEndpoint;
+  const scoreButtons = scoreboard.querySelectorAll(".score-button");
+  const redIncrementButton = scoreboard.querySelector('[data-team="a"][data-action="increment"]');
+  const blueIncrementButton = scoreboard.querySelector('[data-team="b"][data-action="increment"]');
+  const timerToggleButton = scoreboard.querySelector("#timer-toggle");
+  const scoreAElement = scoreboard.querySelector('[data-score="a"]');
+  const scoreBElement = scoreboard.querySelector('[data-score="b"]');
+  const setAElement = scoreboard.querySelector('[data-set-score="a"]');
+  const setBElement = scoreboard.querySelector('[data-set-score="b"]');
+  const currentSetElement = scoreboard.querySelector("[data-current-set]");
+  const errorMessage = scoreboard.querySelector("[data-score-error]");
+  const undoButton = scoreboard.querySelector("[data-undo-score]");
+  const swapButton = scoreboard.querySelector("[data-swap-sides]");
+  const resetButton = scoreboard.querySelector("[data-reset-match]");
+  const setButtons = scoreboard.querySelectorAll("[data-set-team-action]");
+  const teamSelects = scoreboard.querySelectorAll("[data-team-select]");
+  const teamSelectStatus = scoreboard.querySelector("[data-team-select-status]");
+  const scoreboardRow = scoreboard.querySelector("[data-scoreboard-row]");
+  const setScorePair = scoreboard.querySelector("[data-set-score-pair]");
+  const setTeamA = scoreboard.querySelector('[data-set-team="A"]');
+  const setTeamB = scoreboard.querySelector('[data-set-team="B"]');
+  const setDivider = scoreboard.querySelector("[data-set-divider]");
+  const historyPanel = scoreboard.querySelector("[data-score-history]");
+  const historyStatus = scoreboard.querySelector("[data-score-history-status]");
+  const historyTable = scoreboard.querySelector("[data-score-history-table]");
+  const historyRows = scoreboard.querySelector("[data-score-history-rows]");
+  const winProbabilityBar = scoreboard.querySelector("[data-win-probability-bar]");
+  const winProbabilityRed = scoreboard.querySelector('[data-win-value="a"]');
+  const winProbabilityBlue = scoreboard.querySelector('[data-win-value="b"]');
+  const winSegmentRed = scoreboard.querySelector('[data-win-segment="a"]');
+  const winSegmentBlue = scoreboard.querySelector('[data-win-segment="b"]');
+  const matchTimer = initializeMatchTimer(scoreboard, matchId, timerEndpoint);
+  let scoreRequestInProgress = false;
+  let teamRequestInProgress = false;
+  let availableTeams = [];
+
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
+    if (
+      event.target instanceof Element
+      && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
+    ) {
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (key === "a") {
+      event.preventDefault();
+      redIncrementButton.click();
+    } else if (key === "l") {
+      event.preventDefault();
+      blueIncrementButton.click();
+    } else if (event.code === "Space") {
+      event.preventDefault();
+      timerToggleButton.click();
+    }
+  });
+
+  [scoreAElement, scoreBElement].forEach((scoreElement) => {
+    let previousScore = scoreElement.textContent;
+    let animationTimeout = null;
+    const scoreObserver = new MutationObserver(() => {
+      const nextScore = scoreElement.textContent;
+      if (nextScore === previousScore) {
+        return;
+      }
+
+      previousScore = nextScore;
+      scoreElement.classList.remove("score-value--changing");
+      void scoreElement.offsetWidth;
+      scoreElement.classList.add("score-value--changing");
+      window.clearTimeout(animationTimeout);
+      animationTimeout = window.setTimeout(() => {
+        scoreElement.classList.remove("score-value--changing");
+      }, 460);
+    });
+    scoreObserver.observe(scoreElement, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+
+  function captureScoreState() {
+    return {
+      score_a: Number(scoreAElement.textContent),
+      score_b: Number(scoreBElement.textContent),
+      sets_a: Number(scoreboard.dataset.setsA) || 0,
+      sets_b: Number(scoreboard.dataset.setsB) || 0,
+      current_set: Number(scoreboard.dataset.currentSet) || 1,
+      server: scoreboard.dataset.currentServer || "A",
+      status: scoreboard.dataset.matchStatus || "setup",
+    };
+  }
+
+  function applyScoreState(state) {
+    scoreAElement.textContent = state.score_a;
+    scoreBElement.textContent = state.score_b;
+    scoreboard.dataset.setsA = state.sets_a;
+    scoreboard.dataset.setsB = state.sets_b;
+    scoreboard.dataset.currentSet = state.current_set;
+    setAElement.textContent = state.sets_a;
+    setBElement.textContent = state.sets_b;
+    currentSetElement.textContent = `SET ${state.current_set}`;
+    scoreboard.dataset.matchStatus = state.status;
+    setCurrentServer(scoreboard, state.server || state.current_server || "A");
+  }
+
+  function setUndoAvailability(canUndo) {
+    scoreboard.dataset.undoAvailable = String(Boolean(canUndo));
+  }
+
+  function updateWinProbability(probability) {
+    if (!probability) {
+      return;
+    }
+
+    const redPercent = Math.max(0, Math.min(100, Number(probability.a)));
+    const bluePercent = 100 - redPercent;
+    winProbabilityRed.textContent = `${redPercent}%`;
+    winProbabilityBlue.textContent = `${bluePercent}%`;
+    winSegmentRed.style.flexBasis = `${redPercent}%`;
+    winSegmentBlue.style.flexBasis = `${bluePercent}%`;
+    winProbabilityBar.setAttribute(
+      "aria-label",
+      `Red team ${redPercent} percent, Blue team ${bluePercent} percent`,
+    );
+  }
+
+  function updateControls() {
+    const matchFinished = scoreboard.dataset.matchStatus === "finished";
+    const controlsLocked = scoreRequestInProgress || teamRequestInProgress;
+    scoreButtons.forEach((button) => {
+      button.disabled = controlsLocked || matchFinished;
+    });
+    setButtons.forEach((button) => {
+      const count = Number(button.dataset.setTeamAction === "a" ? setAElement.textContent : setBElement.textContent);
+      button.disabled = controlsLocked || (button.dataset.action === "decrement" && count === 0);
+    });
+    teamSelects.forEach((select) => {
+      select.disabled = controlsLocked;
+    });
+    undoButton.disabled = controlsLocked || scoreboard.dataset.undoAvailable !== "true";
+    resetButton.disabled = controlsLocked;
+  }
+
+  function clearScoreError() {
+    errorMessage.classList.add("d-none");
+    errorMessage.textContent = "";
+  }
+
+  function showScoreError(error) {
+    errorMessage.textContent = error.message;
+    errorMessage.classList.remove("d-none");
+  }
+
+  function showTeamSelectStatus(message, isError = true) {
+    teamSelectStatus.textContent = message;
+    teamSelectStatus.classList.toggle("d-none", !message);
+    teamSelectStatus.classList.toggle("text-danger", isError);
+    teamSelectStatus.classList.toggle("text-success", !isError);
+  }
+
+  async function persistScoreState(state, eventType = "rollback") {
+    const response = await fetch(syncEndpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        match_id: matchId,
+        score_a: state.score_a,
+        score_b: state.score_b,
+        sets_a: state.sets_a,
+        sets_b: state.sets_b,
+        current_set: state.current_set,
+        server: state.server,
+        status: state.status,
+        event_type: eventType,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "Unable to synchronize the match state.");
+    }
+    return result;
+  }
+
+  async function loadTeamPickers() {
+    try {
+      const response = await fetch(teamListEndpoint, { headers: { Accept: "application/json" } });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to load teams.");
+      }
+      availableTeams = result.teams;
+
+      teamSelects.forEach((select) => {
+        const fragment = document.createDocumentFragment();
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "Choose a team";
+        fragment.append(placeholder);
+        result.teams.forEach((team) => {
+          const option = document.createElement("option");
+          option.value = String(team.id);
+          option.textContent = team.name;
+          fragment.append(option);
+        });
+        select.replaceChildren(fragment);
+        select.value = select.dataset.teamSelect === "A"
+          ? scoreboard.dataset.teamAId
+          : scoreboard.dataset.teamBId;
+      });
+      teamSelects.forEach((select) => {
+        select.addEventListener("change", async () => {
+          if (teamRequestInProgress || scoreRequestInProgress) {
+            return;
+          }
+
+          const side = select.dataset.teamSelect;
+          const previousValue = side === "A"
+            ? scoreboard.dataset.teamAId
+            : scoreboard.dataset.teamBId;
+          const otherSelect = Array.from(teamSelects).find((candidate) => candidate !== select);
+          const previousOtherValue = otherSelect.value;
+          const nextValue = select.value;
+          if (!nextValue) {
+            select.value = previousValue;
+            return;
+          }
+          if (nextValue === otherSelect.value) {
+            const replacementValue = previousValue || String(
+              availableTeams.find((team) => String(team.id) !== nextValue)?.id || "",
+            );
+            if (!replacementValue || replacementValue === nextValue) {
+              select.value = previousValue;
+              showTeamSelectStatus("Add a second team before initializing a match.");
+              return;
+            }
+            otherSelect.value = replacementValue;
+          }
+
+          const teamASelect = Array.from(teamSelects).find((candidate) => candidate.dataset.teamSelect === "A");
+          const teamBSelect = Array.from(teamSelects).find((candidate) => candidate.dataset.teamSelect === "B");
+          let teamAId = Number(teamASelect.value);
+          let teamBId = Number(teamBSelect.value);
+          if (!teamAId) {
+            teamAId = availableTeams.find((team) => team.id !== teamBId)?.id;
+            if (teamAId) {
+              teamASelect.value = String(teamAId);
+            }
+          }
+          if (!teamBId) {
+            teamBId = availableTeams.find((team) => team.id !== teamAId)?.id;
+            if (teamBId) {
+              teamBSelect.value = String(teamBId);
+            }
+          }
+          if (!teamAId || !teamBId) {
+            select.value = previousValue;
+            otherSelect.value = previousOtherValue;
+            showTeamSelectStatus("Add a second team before initializing a match.");
+            return;
+          }
+          teamRequestInProgress = true;
+          showTeamSelectStatus("Initializing match…", false);
+          updateControls();
+          matchTimer.pause();
+
+          try {
+            await matchTimer.flush();
+            const updateResponse = await fetch(matchTeamsEndpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ match_id: matchId, team_a_id: teamAId, team_b_id: teamBId }),
+            });
+            const matchResult = await updateResponse.json();
+            if (!updateResponse.ok) {
+              throw new Error(matchResult.error || "Unable to initialize this match.");
+            }
+
+            scoreboard.dataset.teamAId = String(matchResult.team_a_id);
+            scoreboard.dataset.teamBId = String(matchResult.team_b_id);
+            teamSelects.forEach((teamSelect) => {
+              teamSelect.value = teamSelect.dataset.teamSelect === "A"
+                ? String(matchResult.team_a_id)
+                : String(matchResult.team_b_id);
+            });
+            scoreboard.querySelector('[data-team-name-label="A"]').textContent = matchResult.team_a_name;
+            scoreboard.querySelector('[data-team-name-label="B"]').textContent = matchResult.team_b_name;
+            scoreboard.querySelector('[data-team-panel="A"]').dataset.teamName = matchResult.team_a_name;
+            scoreboard.querySelector('[data-team-panel="B"]').dataset.teamName = matchResult.team_b_name;
+            scoreboard.querySelector('[data-score="a"]').parentElement
+              .querySelector('[data-action="increment"]')
+              .setAttribute("aria-label", `Add one point to ${matchResult.team_a_name}`);
+            scoreboard.querySelector('[data-score="a"]').parentElement
+              .querySelector('[data-action="decrement"]')
+              .setAttribute("aria-label", `Remove one point from ${matchResult.team_a_name}`);
+            scoreboard.querySelector('[data-score="b"]').parentElement
+              .querySelector('[data-action="increment"]')
+              .setAttribute("aria-label", `Add one point to ${matchResult.team_b_name}`);
+            scoreboard.querySelector('[data-score="b"]').parentElement
+              .querySelector('[data-action="decrement"]')
+              .setAttribute("aria-label", `Remove one point from ${matchResult.team_b_name}`);
+            applyScoreState(matchResult);
+            setUndoAvailability(matchResult.can_undo);
+            updateWinProbability(matchResult.win_probability);
+            await matchTimer.reset();
+            historyRows.replaceChildren();
+            historyTable.classList.add("d-none");
+            historyStatus.textContent = "";
+            showTeamSelectStatus("Match initialized with the selected teams.", false);
+          } catch (error) {
+            select.value = previousValue;
+            otherSelect.value = previousOtherValue;
+            showTeamSelectStatus(error.message);
+          } finally {
+            teamRequestInProgress = false;
+            updateControls();
+          }
+        });
+      });
+    } catch (error) {
+      showTeamSelectStatus(error.message);
+      console.error(error);
+    }
+  }
+
+  void loadTeamPickers();
+
+  setButtons.forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (scoreRequestInProgress || teamRequestInProgress) {
+        return;
+      }
+
+      const previousState = captureScoreState();
+      const team = button.dataset.setTeamAction;
+      const action = button.dataset.action;
+      const currentSets = team === "a" ? previousState.sets_a : previousState.sets_b;
+      if (action === "decrement" && currentSets === 0) {
+        return;
+      }
+
+      const optimisticState = { ...previousState };
+      optimisticState[`sets_${team}`] = Math.max(0, currentSets + (action === "increment" ? 1 : -1));
+      scoreRequestInProgress = true;
+      applyScoreState(optimisticState);
+      clearScoreError();
+      updateControls();
+
+      try {
+        const response = await fetch(setsEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ match_id: matchId, team, action }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to update the set score.");
+        }
+        applyScoreState({ ...optimisticState, sets_a: result.sets_a, sets_b: result.sets_b });
+        setUndoAvailability(result.can_undo);
+      } catch (error) {
+        applyScoreState(previousState);
+        showScoreError(error);
+        console.error(error);
+      } finally {
+        scoreRequestInProgress = false;
+        updateControls();
+      }
+    });
+  });
+
+  scoreButtons.forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (scoreRequestInProgress || scoreboard.dataset.matchStatus === "finished") {
+        return;
+      }
+
+      prepareScoreboardAudio();
+      const previousState = captureScoreState();
+      const team = button.dataset.team;
+      const action = button.dataset.action;
+      const scoreElement = team === "a" ? scoreAElement : scoreBElement;
+      const currentScore = Number(scoreElement.textContent);
+      if (action === "decrement" && currentScore === 0) {
+        return;
+      }
+
+      scoreElement.textContent = action === "increment"
+        ? currentScore + 1
+        : Math.max(0, currentScore - 1);
+      if (action === "increment") {
+        setCurrentServer(scoreboard, team.toUpperCase());
+        scoreboard.dataset.matchStatus = "live";
+      }
+      clearScoreError();
+      scoreRequestInProgress = true;
+      scoreButtons.forEach((scoreButton) => {
+        scoreButton.disabled = true;
+      });
+      updateControls();
+      let pointPersisted = false;
+
+      try {
+        const response = await fetch(scoreEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            match_id: matchId,
+            team,
+            action,
+          }),
+        });
+
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to update the score.");
+        }
+
+        scoreAElement.textContent = result.score_a;
+        scoreBElement.textContent = result.score_b;
+        scoreboard.dataset.matchStatus = result.status;
+        setCurrentServer(scoreboard, result.current_server);
+        setUndoAvailability(result.can_undo);
+        updateWinProbability(result.win_probability);
+        pointPersisted = true;
+
+        const nextState = {
+          ...captureScoreState(),
+          score_a: result.score_a,
+          score_b: result.score_b,
+          server: result.current_server,
+          status: result.status,
+        };
+        if (action === "increment") {
+          playBeep(660, 90);
+          const gamePointThreshold = nextState.current_set === 3 ? 14 : 24;
+          const scoreMargin = Math.abs(nextState.score_a - nextState.score_b);
+          if (Math.max(nextState.score_a, nextState.score_b) >= gamePointThreshold && scoreMargin === 1) {
+            playDoubleBeep(880, 660);
+          } else if (nextState.score_a === nextState.score_b) {
+            playDoubleBeep(520, 780);
+          }
+        }
+        let setWinner = null;
+        if (action === "increment") {
+          const setTarget = nextState.current_set === 3 ? 15 : 25;
+          if (nextState.score_a >= setTarget && nextState.score_a - nextState.score_b >= 2) {
+            setWinner = "a";
+          } else if (nextState.score_b >= setTarget && nextState.score_b - nextState.score_a >= 2) {
+            setWinner = "b";
+          }
+        }
+
+        if (setWinner) {
+          const winnerName = scoreboard.querySelector(`[data-team-panel="${setWinner.toUpperCase()}"]`).dataset.teamName;
+          nextState[`sets_${setWinner}`] += 1;
+          nextState.score_a = 0;
+          nextState.score_b = 0;
+          const matchWon = nextState.sets_a >= 2 || nextState.sets_b >= 2;
+          nextState.status = matchWon ? "finished" : "live";
+          if (!matchWon) {
+            nextState.current_set += 1;
+          }
+          const synchronizedState = await persistScoreState(nextState, "set");
+          nextState.score_a = synchronizedState.score_a;
+          nextState.score_b = synchronizedState.score_b;
+          nextState.sets_a = synchronizedState.sets_a;
+          nextState.sets_b = synchronizedState.sets_b;
+          nextState.current_set = synchronizedState.current_set;
+          nextState.server = synchronizedState.current_server;
+          nextState.status = synchronizedState.status;
+          applyScoreState(nextState);
+          setUndoAvailability(synchronizedState.can_undo);
+          updateWinProbability(synchronizedState.win_probability);
+          window.alert(`${winnerName}队获胜本局`);
+        } else {
+          applyScoreState(nextState);
+        }
+
+        if (result.tech_timeout) {
+          matchTimer.pause();
+          window.alert("技术暂停");
+        }
+      } catch (error) {
+        if (pointPersisted) {
+          try {
+            const rollbackResult = await persistScoreState(previousState, "rollback");
+            setUndoAvailability(rollbackResult.can_undo);
+            updateWinProbability(rollbackResult.win_probability);
+          } catch (rollbackError) {
+            error = new Error(`${error.message} ${rollbackError.message}`);
+          }
+        }
+        applyScoreState(previousState);
+        showScoreError(error);
+        console.error(error);
+      } finally {
+        scoreRequestInProgress = false;
+        updateControls();
+      }
+    });
+  });
+
+  undoButton.addEventListener("click", async () => {
+    if (scoreRequestInProgress || scoreboard.dataset.undoAvailable !== "true") {
+      return;
+    }
+
+    const currentState = captureScoreState();
+    scoreRequestInProgress = true;
+    clearScoreError();
+    updateControls();
+
+    try {
+      const response = await fetch(undoEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ match_id: matchId }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to undo the score.");
+      }
+      applyScoreState(result);
+      setUndoAvailability(result.can_undo);
+      updateWinProbability(result.win_probability);
+    } catch (error) {
+      applyScoreState(currentState);
+      showScoreError(error);
+      console.error(error);
+    } finally {
+      scoreRequestInProgress = false;
+      updateControls();
+    }
+  });
+
+  swapButton.addEventListener("click", () => {
+    const swapped = scoreboardRow.classList.toggle("scoreboard-row--swapped");
+    setScorePair.replaceChildren(...(swapped
+      ? [setTeamB, setDivider, setTeamA]
+      : [setTeamA, setDivider, setTeamB]));
+    swapButton.setAttribute("aria-pressed", String(swapped));
+  });
+
+  resetButton.addEventListener("click", async () => {
+    if (scoreRequestInProgress) {
+      return;
+    }
+    prepareScoreboardAudio();
+    if (!window.confirm("确定要将比分、局数和计时器重置为零吗？")) {
+      return;
+    }
+
+    scoreRequestInProgress = true;
+    clearScoreError();
+    updateControls();
+    matchTimer.pause();
+
+    try {
+      await matchTimer.flush();
+      const response = await fetch(resetEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ match_id: matchId }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to reset the match.");
+      }
+
+      applyScoreState({
+        score_a: result.score_a,
+        score_b: result.score_b,
+        sets_a: result.sets_a,
+        sets_b: result.sets_b,
+        current_set: result.current_set,
+        server: result.current_server,
+        status: result.status,
+      });
+      setUndoAvailability(result.can_undo);
+      updateWinProbability(result.win_probability);
+      await matchTimer.reset({ beepAtZero: true });
+      historyRows.replaceChildren();
+      historyTable.classList.add("d-none");
+      historyStatus.textContent = "";
+    } catch (error) {
+      showScoreError(error);
+      console.error(error);
+    } finally {
+      scoreRequestInProgress = false;
+      updateControls();
+    }
+  });
+
+  historyPanel.addEventListener("show.bs.offcanvas", async () => {
+    historyStatus.textContent = "加载中…";
+    historyRows.replaceChildren();
+    historyTable.classList.add("d-none");
+
+    try {
+      const response = await fetch(historyEndpoint, {
+        headers: { Accept: "application/json" },
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "无法加载得分明细。");
+      }
+
+      result.events.forEach((event) => {
+        const row = document.createElement("tr");
+        [event.time, event.team, event.action].forEach((value) => {
+          const cell = document.createElement("td");
+          cell.textContent = value || "—";
+          row.append(cell);
+        });
+        historyRows.append(row);
+      });
+
+      if (result.events.length === 0) {
+        historyStatus.textContent = "暂无得分记录。";
+      } else {
+        historyStatus.textContent = "";
+        historyTable.classList.remove("d-none");
+      }
+    } catch (error) {
+      historyStatus.textContent = error.message;
+      console.error(error);
+    }
+  });
+
+  updateControls();
+}
+
+function setCurrentServer(scoreboard, currentServer) {
+  scoreboard.dataset.currentServer = currentServer;
+  scoreboard.querySelectorAll("[data-server-indicator]").forEach((indicator) => {
+    indicator.hidden = indicator.dataset.serverIndicator !== currentServer;
+  });
+}
+
+function initializeMatchTimer(scoreboard, matchId, timerEndpoint) {
+  const timerDisplay = scoreboard.querySelector("[data-timer-display]");
+  const timerStatus = scoreboard.querySelector("[data-timer-status]");
+  const toggleButton = scoreboard.querySelector("#timer-toggle");
+  let elapsedSeconds = Number(scoreboard.dataset.timerSeconds) || 0;
+  let intervalId = null;
+  let startedAt = 0;
+  let secondsAtStart = elapsedSeconds;
+  let saveInProgress = false;
+  let lastSavedSeconds = elapsedSeconds;
+  let savePromise = Promise.resolve();
+
+  function renderTimer() {
+    const hours = Math.floor(elapsedSeconds / 3600);
+    const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+    const seconds = elapsedSeconds % 60;
+    timerDisplay.textContent = [hours, minutes, seconds]
+      .map((value) => String(value).padStart(2, "0"))
+      .join(":");
+  }
+
+  function saveTimer() {
+    if (saveInProgress) {
+      return savePromise;
+    }
+
+    if (elapsedSeconds === lastSavedSeconds) {
+      timerStatus.textContent = intervalId === null ? "Timer paused · saved" : "Timer running · saved";
+      return Promise.resolve();
+    }
+
+    saveInProgress = true;
+    timerStatus.textContent = "Saving timer...";
+
+    savePromise = (async () => {
+      try {
+        while (elapsedSeconds !== lastSavedSeconds) {
+          const secondsToSave = elapsedSeconds;
+          const response = await fetch(timerEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              match_id: matchId,
+              timer_seconds: secondsToSave,
+            }),
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            throw new Error(result.error || "Unable to save the timer.");
+          }
+          lastSavedSeconds = result.timer_seconds;
+        }
+        timerStatus.textContent = intervalId === null ? "Timer paused · saved" : "Timer running · saved";
+      } catch (error) {
+        timerStatus.textContent = "Timer save failed · retrying";
+        console.error(error);
+      } finally {
+        saveInProgress = false;
+      }
+    })();
+    return savePromise;
+  }
+
+  function updateElapsedTime() {
+    elapsedSeconds = secondsAtStart + Math.floor((Date.now() - startedAt) / 1000);
+    renderTimer();
+    void saveTimer();
+  }
+
+  function pauseTimer() {
+    if (intervalId === null) {
+      return;
+    }
+
+    updateElapsedTime();
+    window.clearInterval(intervalId);
+    intervalId = null;
+    toggleButton.textContent = "Start";
+    toggleButton.setAttribute("aria-pressed", "false");
+    timerStatus.textContent = "Timer paused";
+    void saveTimer();
+  }
+
+  renderTimer();
+
+  toggleButton.addEventListener("click", () => {
+    if (intervalId !== null) {
+      pauseTimer();
+      return;
+    }
+
+    secondsAtStart = elapsedSeconds;
+    startedAt = Date.now();
+    intervalId = window.setInterval(updateElapsedTime, 1000);
+    toggleButton.textContent = "Pause";
+    toggleButton.setAttribute("aria-pressed", "true");
+    timerStatus.textContent = "Timer running";
+  });
+
+  async function resetTimer({ beepAtZero = false } = {}) {
+    const hadElapsedTime = elapsedSeconds > 0;
+    if (intervalId !== null) {
+      window.clearInterval(intervalId);
+      intervalId = null;
+    }
+    toggleButton.textContent = "Start";
+    toggleButton.setAttribute("aria-pressed", "false");
+    await savePromise;
+    elapsedSeconds = 0;
+    secondsAtStart = 0;
+    lastSavedSeconds = 0;
+    renderTimer();
+    timerStatus.textContent = "Timer paused · saved";
+    if (beepAtZero && hadElapsedTime) {
+      playBeep(440, 1200);
+    }
+  }
+
+  return {
+    pause: pauseTimer,
+    flush: saveTimer,
+    reset: resetTimer,
+  };
+}
+
+async function initializePlayerStats(statsPage) {
+  const status = statsPage.querySelector("[data-stats-status]");
+  const canvas = statsPage.querySelector("[data-player-radar]");
+  const endpoint = statsPage.dataset.statsEndpoint;
+  const statValues = statsPage.querySelectorAll("[data-stat-value]");
+
+  try {
+    const response = await fetch(endpoint, {
+      headers: { Accept: "application/json" },
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "无法加载球员统计数据。");
+    }
+
+    const stats = result.stats;
+    const chartValues = [
+      Number(stats.spike_scores) || 0,
+      Number(stats.serve_scores) || 0,
+      Number(stats.block_scores) || 0,
+      Number(stats.defense_saves) || 0,
+      Number(stats.errors) || 0,
+    ];
+    const valuesByKey = {
+      spike_scores: chartValues[0],
+      serve_scores: chartValues[1],
+      block_scores: chartValues[2],
+      defense_saves: chartValues[3],
+      errors: chartValues[4],
+    };
+
+    statValues.forEach((valueElement) => {
+      valueElement.textContent = String(valuesByKey[valueElement.dataset.statValue] ?? 0);
+    });
+
+    if (typeof window.Chart !== "function") {
+      throw new Error("Chart.js 未能加载，请检查网络连接后刷新页面。");
+    }
+
+    const maximumValue = Math.max(5, ...chartValues);
+    new window.Chart(canvas, {
+      type: "radar",
+      data: {
+        labels: ["扣球", "发球", "拦网", "防守", "失误"],
+        datasets: [{
+          label: "动作记录次数",
+          data: chartValues,
+          fill: true,
+          backgroundColor: "rgba(75, 211, 217, 0.18)",
+          borderColor: "#4bd3d9",
+          pointBackgroundColor: "#d5ee69",
+          pointBorderColor: "#102025",
+          pointHoverBackgroundColor: "#ffffff",
+          pointHoverBorderColor: "#4bd3d9",
+          borderWidth: 2,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          r: {
+            beginAtZero: true,
+            suggestedMax: maximumValue,
+            ticks: {
+              precision: 0,
+              color: "#b9c7cd",
+              backdropColor: "transparent",
+              stepSize: Math.max(1, Math.ceil(maximumValue / 5)),
+            },
+            grid: { color: "rgba(185, 199, 205, 0.22)" },
+            angleLines: { color: "rgba(185, 199, 205, 0.3)" },
+            pointLabels: {
+              color: "#f2f6f7",
+              font: { family: "Inter, sans-serif", size: 14, weight: "600" },
+            },
+          },
+        },
+        plugins: {
+          legend: {
+            display: true,
+            labels: { color: "#f2f6f7", usePointStyle: true, padding: 20 },
+          },
+          tooltip: {
+            callbacks: {
+              label: (context) => `${context.dataset.label}: ${context.formattedValue} 次`,
+            },
+          },
+        },
+      },
+    });
+    status.textContent = "统计数据已加载";
+  } catch (error) {
+    status.textContent = error.message;
+    console.error(error);
+  }
+}
+
+function initializeRotation(rotation) {
+  const rosterData = rotation.querySelector("#rotation-rosters");
+  const teams = JSON.parse(rosterData?.textContent || "[]");
+  const teamsById = new Map(teams.map((team) => [Number(team.id), team]));
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const sides = Array.from(rotation.querySelectorAll("[data-side-controls]")).map((controls) => {
+    const side = controls.dataset.sideControls;
+    const teamPicker = controls.querySelector("[data-team-picker]");
+    const team = teamsById.get(Number(teamPicker.value)) || null;
+    const lineup = splitTeamRoster(team);
+
+    return {
+      side,
+      team,
+      teamPicker,
+      controls,
+      court: rotation.querySelector(`[data-court-side="${side}"]`),
+      courtPositions: Array.from(rotation.querySelectorAll(`[data-court-side="${side}"] [data-position]`)),
+      teamName: rotation.querySelector(`[data-team-name="${side}"]`),
+      status: rotation.querySelector(`[data-side-status="${side}"]`),
+      benchButton: controls.querySelector("[data-toggle-bench]"),
+      benchPanel: rotation.querySelector(`[data-bench-panel="${side}"]`),
+      benchList: rotation.querySelector(`[data-bench-list="${side}"]`),
+      activePlayers: lineup.activePlayers,
+      benchPlayers: lineup.benchPlayers,
+      missingRoles: lineup.missingRoles,
+      selectedPosition: null,
+      selectedBenchIndex: null,
+      substitutionInProgress: false,
+    };
+  });
+
+  function splitTeamRoster(team) {
+    if (!team) {
+      return {
+        activePlayers: Array(6).fill(null),
+        benchPlayers: [],
+        missingRoles: [],
+      };
+    }
+
+    const players = team ? [...team.players] : [];
+    const starters = players.filter((player) => !Boolean(player.is_bench));
+    const substitutes = players.filter((player) => Boolean(player.is_bench));
+    const activePlayers = Array(6).fill(null);
+    const remainingStarters = [...starters];
+    const missingRoles = [];
+
+    function assignRoleOrStarter(roleName, positions, matchesRole) {
+      const position = positions.find((candidate) => activePlayers[candidate - 1] === null);
+      if (position === undefined) {
+        return;
+      }
+
+      const playerIndex = remainingStarters.findIndex(matchesRole);
+      if (playerIndex === -1) {
+        missingRoles.push(roleName);
+        activePlayers[position - 1] = remainingStarters.shift() || null;
+        return;
+      }
+
+      activePlayers[position - 1] = remainingStarters.splice(playerIndex, 1)[0];
+    }
+
+    assignRoleOrStarter("Libero", [1, 5, 6], isLibero);
+    assignRoleOrStarter("Setter", [2], (player) => hasPosition(player, "setter", "二传"));
+    assignRoleOrStarter("Outside Hitter", [4], (player) =>
+      hasPosition(player, "outside hitter", "主攻"),
+    );
+    assignRoleOrStarter("Middle Blocker", [3], (player) =>
+      hasPosition(player, "middle blocker", "副攻"),
+    );
+
+    activePlayers.forEach((player, index) => {
+      if (player !== null) {
+        return;
+      }
+
+      activePlayers[index] = remainingStarters.shift() || null;
+    });
+
+    return {
+      activePlayers,
+      benchPlayers: [...remainingStarters, ...substitutes],
+      missingRoles,
+    };
+  }
+
+  function getLineupWarning(missingRoles) {
+    if (missingRoles.length === 0) {
+      return "";
+    }
+
+    return `Warning: No starter found for ${missingRoles.join(", ")}. Remaining starters filled the available open slots.`;
+  }
+
+  function isLibero(player) {
+    return Boolean(player?.libero) || hasPosition(player, "libero", "自由人");
+  }
+
+  function getPlayerPositionName(player) {
+    return String(player?.position || "").trim().toLowerCase();
+  }
+
+  function hasPosition(player, ...positionNames) {
+    const playerPosition = getPlayerPositionName(player);
+    return positionNames.some((positionName) => playerPosition.includes(positionName));
+  }
+
+  function playerInitials(name) {
+    const parts = String(name || "").trim().split(/\s+/u);
+    return parts
+      .slice(0, 2)
+      .map((part) => Array.from(part)[0] || "")
+      .join("")
+      .toUpperCase();
+  }
+
+  function animateCourtPositions(positions) {
+    if (reducedMotion.matches) {
+      return;
+    }
+
+    positions.filter(Boolean).forEach((courtPosition) => {
+      courtPosition.classList.remove("court-position--transitioning");
+      void courtPosition.offsetWidth;
+      courtPosition.classList.add("court-position--transitioning");
+    });
+  }
+
+  function renderBench(state) {
+    state.benchList.replaceChildren();
+    if (state.benchPlayers.length === 0) {
+      const emptyMessage = document.createElement("p");
+      emptyMessage.className = "bench-empty mb-0";
+      emptyMessage.textContent = "No substitute players are available for this team.";
+      state.benchList.append(emptyMessage);
+      return;
+    }
+
+    state.benchPlayers.forEach((player, index) => {
+      const button = document.createElement("button");
+      button.className = "substitute-card";
+      button.classList.toggle("substitute-card--libero", isLibero(player));
+      button.type = "button";
+      button.dataset.benchIndex = String(index);
+      button.disabled = state.substitutionInProgress;
+      button.setAttribute("aria-pressed", String(state.selectedBenchIndex === index));
+      button.classList.toggle("substitute-card--selected", state.selectedBenchIndex === index);
+      button.setAttribute(
+        "aria-label",
+        `Substitute ${player.name || "Player"}, number ${player.number ?? "unknown"}`,
+      );
+
+      const avatar = document.createElement("span");
+      avatar.className = "substitute-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = playerInitials(player.name);
+
+      const details = document.createElement("span");
+      details.className = "substitute-details";
+      const name = document.createElement("strong");
+      name.textContent = player.name || "Unnamed player";
+      const position = document.createElement("span");
+      position.textContent = player.position || "Position not set";
+      details.append(name, position);
+      if (isLibero(player)) {
+        const liberoBadge = document.createElement("span");
+        liberoBadge.className = "player-badge player-badge--libero";
+        liberoBadge.textContent = "LIBERO";
+        details.append(liberoBadge);
+      }
+
+      const number = document.createElement("span");
+      number.className = "substitute-number";
+      number.textContent = `#${player.number ?? "?"}`;
+      button.append(avatar, details, number);
+      state.benchList.append(button);
+    });
+  }
+
+  function renderSide(state) {
+    state.teamName.textContent = state.team?.name || "Choose a team";
+    state.courtPositions.forEach((courtPosition) => {
+      const position = Number(courtPosition.dataset.position);
+      const player = state.activePlayers[position - 1];
+      const playerName = player?.name || "Open slot";
+      const playerNumber = player?.number;
+
+      courtPosition.querySelector("[data-player-number]").textContent = player
+        ? `#${playerNumber ?? "?"}`
+        : "";
+      courtPosition.querySelector("[data-player-name]").textContent = playerName;
+      courtPosition.querySelector("[data-player-role]").textContent = player
+        ? (player.position || "Player")
+        : "Import a team";
+      courtPosition.querySelector("[data-captain-badge]").hidden = !player?.captain;
+      const playerIsLibero = isLibero(player);
+      courtPosition.querySelector("[data-libero-badge]").hidden = !playerIsLibero;
+      courtPosition.classList.toggle("court-position--libero", playerIsLibero);
+      courtPosition.classList.toggle(
+        "court-position--selected",
+        state.selectedPosition === position,
+      );
+      courtPosition.setAttribute("aria-pressed", String(state.selectedPosition === position));
+      courtPosition.disabled = state.substitutionInProgress;
+      courtPosition.setAttribute(
+        "aria-label",
+        `Side ${state.side}, position ${position}, ${playerName}${playerNumber == null ? "" : `, number ${playerNumber}`}`,
+      );
+    });
+    renderBench(state);
+  }
+
+  async function importTeam(state) {
+    const team = teamsById.get(Number(state.teamPicker.value));
+    if (!team) {
+      state.status.textContent = "Choose a team to import.";
+      return;
+    }
+
+    const importButton = state.controls.querySelector("[data-import-team]");
+    importButton.disabled = true;
+    state.status.textContent = `Loading ${team.name} roster…`;
+
+    try {
+      const endpoint = rotation.dataset.teamPlayersEndpoint.replace(/0$/u, String(team.id));
+      const response = await fetch(endpoint, {
+        headers: { Accept: "application/json" },
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to import this team.");
+      }
+
+      state.team = { ...team, players: result.players };
+      const lineup = splitTeamRoster(state.team);
+      state.activePlayers = lineup.activePlayers;
+      state.benchPlayers = lineup.benchPlayers;
+      state.missingRoles = lineup.missingRoles;
+      state.selectedPosition = null;
+      state.selectedBenchIndex = null;
+      renderSide(state);
+      state.benchPanel.hidden = false;
+      state.benchButton.setAttribute("aria-expanded", "true");
+      state.status.textContent = getLineupWarning(lineup.missingRoles)
+        || `${team.name} imported. Starters and substitutes are ready.`;
+    } catch (error) {
+      state.status.textContent = error.message;
+      console.error(error);
+    } finally {
+      importButton.disabled = false;
+    }
+  }
+
+  function rotateSide(state) {
+    animateCourtPositions(state.courtPositions);
+    const positions = [...state.activePlayers];
+    positions.push(positions.shift());
+    state.activePlayers = positions;
+    state.selectedPosition = null;
+    state.selectedBenchIndex = null;
+    renderSide(state);
+    state.status.textContent = `${state.team?.name || "Team"} lineup rotated.`;
+  }
+
+  function swapCourtPositions(state, courtPosition) {
+    const position = Number(courtPosition.dataset.position);
+    if (state.substitutionInProgress) {
+      return;
+    }
+    if (state.selectedBenchIndex !== null) {
+      void makeSubstitution(state, position, state.selectedBenchIndex);
+      return;
+    }
+
+    if (state.selectedPosition === null) {
+      state.selectedPosition = position;
+      const player = state.activePlayers[position - 1];
+      state.status.textContent = player
+        ? `${player.name} selected. Choose another court position or a bench player.`
+        : `Open position ${position} selected. Choose another court position.`;
+      renderSide(state);
+      return;
+    }
+
+    if (state.selectedPosition === position) {
+      state.selectedPosition = null;
+      state.status.textContent = "Selection cleared.";
+      renderSide(state);
+      return;
+    }
+
+    const selectedPositionButton = state.court.querySelector(
+      `[data-position="${state.selectedPosition}"]`,
+    );
+    [state.activePlayers[state.selectedPosition - 1], state.activePlayers[position - 1]] = [
+      state.activePlayers[position - 1],
+      state.activePlayers[state.selectedPosition - 1],
+    ];
+    animateCourtPositions([selectedPositionButton, courtPosition]);
+    state.selectedPosition = null;
+    renderSide(state);
+    state.status.textContent = "Player positions swapped.";
+  }
+
+  async function makeSubstitution(state, position, benchIndex) {
+    if (state.substitutionInProgress) {
+      return;
+    }
+
+    const incomingPlayer = state.benchPlayers[benchIndex];
+    const outgoingPlayer = state.activePlayers[position - 1];
+    if (!incomingPlayer || !outgoingPlayer) {
+      state.status.textContent = "Choose a substitute and an occupied court position.";
+      return;
+    }
+
+    if (!state.team?.id || incomingPlayer.id == null || outgoingPlayer.id == null) {
+      state.status.textContent = "Import the team roster again before making a substitution.";
+      return;
+    }
+
+    state.substitutionInProgress = true;
+    state.status.textContent = "Saving substitution…";
+    state.status.setAttribute("aria-busy", "true");
+    renderSide(state);
+
+    try {
+      const endpoint = rotation.dataset.substitutionEndpoint.replace(
+        /\/0\/substitute$/u,
+        `/${state.team.id}/substitute`,
+      );
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          incoming_player_id: incomingPlayer.id,
+          outgoing_player_id: outgoingPlayer.id,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to save the substitution.");
+      }
+
+      state.activePlayers[position - 1] = incomingPlayer;
+      state.benchPlayers[benchIndex] = outgoingPlayer;
+      incomingPlayer.is_bench = result.incoming_is_bench;
+      outgoingPlayer.is_bench = result.outgoing_is_bench;
+      animateCourtPositions([state.court.querySelector(`[data-position="${position}"]`)]);
+      state.selectedPosition = null;
+      state.selectedBenchIndex = null;
+      state.status.textContent = `${incomingPlayer.name} replaced ${outgoingPlayer.name} at position ${position}.`;
+    } catch (error) {
+      state.status.textContent = error.message;
+      console.error(error);
+    } finally {
+      state.substitutionInProgress = false;
+      state.status.removeAttribute("aria-busy");
+      renderSide(state);
+    }
+  }
+
+  function substitutePlayer(state, event) {
+    if (state.substitutionInProgress) {
+      return;
+    }
+    const substituteButton = event.target.closest("[data-bench-index]");
+    if (!substituteButton) {
+      return;
+    }
+
+    const benchIndex = Number(substituteButton.dataset.benchIndex);
+    if (state.selectedPosition === null) {
+      state.selectedBenchIndex = state.selectedBenchIndex === benchIndex ? null : benchIndex;
+      const selectedPlayer = state.benchPlayers[state.selectedBenchIndex];
+      state.status.textContent = selectedPlayer
+        ? `${selectedPlayer.name} selected. Choose an on-court player to substitute.`
+        : "Substitute selection cleared.";
+      renderSide(state);
+      return;
+    }
+
+    void makeSubstitution(state, state.selectedPosition, benchIndex);
+  }
+
+  sides.forEach((state) => {
+    const importButton = state.controls.querySelector("[data-import-team]");
+    const rotateButton = state.controls.querySelector(`[data-rotate-side="${state.side}"]`);
+
+    state.courtPositions.forEach((courtPosition) => {
+      courtPosition.addEventListener("animationend", (event) => {
+        if (event.animationName === "position-transition") {
+          courtPosition.classList.remove("court-position--transitioning");
+        }
+      });
+    });
+    state.court.addEventListener("click", (event) => {
+      const courtPosition = event.target.closest("[data-position]");
+      if (courtPosition) {
+        swapCourtPositions(state, courtPosition);
+      }
+    });
+    state.benchList.addEventListener("click", (event) => substitutePlayer(state, event));
+    importButton.addEventListener("click", () => importTeam(state));
+    rotateButton.addEventListener("click", () => rotateSide(state));
+    state.benchButton.addEventListener("click", () => {
+      const isExpanded = state.benchButton.getAttribute("aria-expanded") === "true";
+      state.benchPanel.hidden = isExpanded;
+      state.benchButton.setAttribute("aria-expanded", String(!isExpanded));
+    });
+
+    renderSide(state);
+    const lineupWarning = getLineupWarning(state.missingRoles);
+    if (lineupWarning) {
+      state.status.textContent = lineupWarning;
+    }
+  });
+}
+
+function initializeTeamsPage(teamsPage) {
+  const teamList = teamsPage.querySelector("[data-team-list]");
+  const status = teamsPage.querySelector("[data-team-management-status]");
+
+  function showStatus(message, isError = true) {
+    status.textContent = message;
+    status.classList.toggle("d-none", !message);
+    status.classList.toggle("alert-danger", isError);
+    status.classList.toggle("alert-success", !isError);
+  }
+
+  function adjustStat(name, amount) {
+    const value = teamsPage.querySelector(`[data-stat-value="${name}"]`);
+    if (!value) {
+      return;
+    }
+    const nextValue = Math.max(0, Number(value.dataset.statCount || 0) + amount);
+    value.dataset.statCount = String(nextValue);
+    value.textContent = String(nextValue);
+  }
+
+  teamList.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-team-rename], [data-team-rename-cancel], [data-team-delete]");
+    const row = button?.closest("[data-team-row]");
+    if (!button || !row) {
+      return;
+    }
+
+    showStatus("");
+    if (button.matches("[data-team-rename]")) {
+      const form = row.querySelector("[data-team-rename-form]");
+      const renameInput = form.querySelector('input[name="name"]');
+      renameInput.value = row.dataset.teamName;
+      form.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      renameInput.focus();
+      renameInput.select();
+      return;
+    }
+
+    if (button.matches("[data-team-rename-cancel]")) {
+      row.querySelector("[data-team-rename-form]").hidden = true;
+      row.querySelector("[data-team-rename]").setAttribute("aria-expanded", "false");
+      return;
+    }
+
+    if (!window.confirm(`Delete ${row.dataset.teamName} and its roster and match records?`)) {
+      return;
+    }
+
+    try {
+      const response = await fetch(row.dataset.teamEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete" }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to delete this team.");
+      }
+      row.remove();
+      adjustStat("teams", -1);
+      adjustStat("players", -Number(result.deleted_players || 0));
+      adjustStat("coaches", -Number(result.deleted_coaches || 0));
+      if (!teamList.querySelector("[data-team-row]")) {
+        const emptyRow = document.createElement("tr");
+        const emptyCell = document.createElement("td");
+        emptyCell.className = "text-secondary";
+        emptyCell.colSpan = 4;
+        emptyCell.textContent = "No teams have been added yet.";
+        emptyRow.append(emptyCell);
+        teamList.append(emptyRow);
+      }
+      showStatus("Team deleted.", false);
+    } catch (error) {
+      showStatus(error.message);
+    }
+  });
+
+  teamList.addEventListener("submit", async (event) => {
+    const form = event.target.closest("[data-team-rename-form]");
+    if (!form) {
+      return;
+    }
+    event.preventDefault();
+
+    const row = form.closest("[data-team-row]");
+    const renameButton = row.querySelector("[data-team-rename]");
+    const saveButtons = form.querySelectorAll("button");
+    const renameInput = form.querySelector('input[name="name"]');
+    const name = String(new FormData(form).get("name") || "").trim();
+    showStatus("");
+    if (!name) {
+      showStatus("Team name is required.");
+      renameInput.focus();
+      return;
+    }
+
+    saveButtons.forEach((button) => {
+      button.disabled = true;
+    });
+    form.setAttribute("aria-busy", "true");
+
+    try {
+      const response = await fetch(row.dataset.teamEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "rename", name }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to rename this team.");
+      }
+
+      row.dataset.teamName = result.name;
+      row.querySelector("[data-team-name-link]").textContent = result.name;
+      renameInput.value = result.name;
+      form.hidden = true;
+      renameButton.setAttribute("aria-expanded", "false");
+      showStatus("Team renamed.", false);
+    } catch (error) {
+      showStatus(error.message);
+    } finally {
+      form.removeAttribute("aria-busy");
+      saveButtons.forEach((button) => {
+        button.disabled = false;
+      });
+    }
+  });
+}
+
+function initializeTeamDetail(teamDetail) {
+  const status = teamDetail.querySelector("[data-roster-status]");
+  const playerForm = teamDetail.querySelector("[data-player-form]");
+  const coachForm = teamDetail.querySelector("[data-coach-form]");
+  const playerList = teamDetail.querySelector("[data-player-list]");
+  const autoLineupButton = teamDetail.querySelector("[data-auto-lineup]");
+
+  function showStatus(message, isError = true) {
+    status.textContent = message;
+    status.classList.toggle("d-none", !message);
+    status.classList.toggle("alert-danger", isError);
+    status.classList.toggle("alert-success", !isError);
+  }
+
+  teamDetail.querySelectorAll("[data-roster-tab]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const selectedPanel = tab.dataset.rosterTab;
+      teamDetail.querySelectorAll("[data-roster-tab]").forEach((rosterTab) => {
+        const selected = rosterTab === tab;
+        rosterTab.classList.toggle("active", selected);
+        rosterTab.setAttribute("aria-selected", String(selected));
+      });
+      teamDetail.querySelectorAll("[data-roster-panel]").forEach((panel) => {
+        panel.hidden = panel.dataset.rosterPanel !== selectedPanel;
+      });
+    });
+  });
+
+  playerForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showStatus("");
+    const formData = new FormData(playerForm);
+    const payload = {
+      name: String(formData.get("name") || "").trim(),
+      number: Number(formData.get("number")),
+      position: String(formData.get("position") || ""),
+      is_bench: formData.get("is_bench") === "1",
+    };
+
+    try {
+      const response = await fetch(teamDetail.dataset.playerCollectionEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to add this player.");
+      }
+      window.location.reload();
+    } catch (error) {
+      showStatus(error.message);
+    }
+  });
+
+  coachForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showStatus("");
+    const name = String(new FormData(coachForm).get("name") || "").trim();
+    try {
+      const response = await fetch(teamDetail.dataset.coachEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to add this coach.");
+      }
+      window.location.reload();
+    } catch (error) {
+      showStatus(error.message);
+    }
+  });
+
+  autoLineupButton.addEventListener("click", async () => {
+    showStatus("");
+    autoLineupButton.disabled = true;
+    autoLineupButton.setAttribute("aria-busy", "true");
+
+    try {
+      const response = await fetch(teamDetail.dataset.autoLineupEndpoint, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to arrange this team's lineup.");
+      }
+
+      window.location.reload();
+    } catch (error) {
+      showStatus(error.message);
+      autoLineupButton.disabled = false;
+      autoLineupButton.removeAttribute("aria-busy");
+    }
+  });
+
+  playerList.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-player-edit], [data-player-edit-cancel], [data-player-toggle-bench], [data-player-delete]");
+    if (!button) {
+      return;
+    }
+    showStatus("");
+
+    const playerId = button.closest("[data-player-row], [data-player-edit-row]")?.dataset.playerId;
+    const playerRow = playerList.querySelector(`[data-player-row][data-player-id="${playerId}"]`);
+    const editRow = playerList.querySelector(`[data-player-edit-row][data-player-id="${playerId}"]`);
+    if (!playerRow || !editRow) {
+      return;
+    }
+
+    if (button.matches("[data-player-edit]")) {
+      editRow.hidden = !editRow.hidden;
+      button.setAttribute("aria-expanded", String(!editRow.hidden));
+      return;
+    }
+    if (button.matches("[data-player-edit-cancel]")) {
+      editRow.hidden = true;
+      playerRow.querySelector("[data-player-edit]").setAttribute("aria-expanded", "false");
+      return;
+    }
+    if (button.matches("[data-player-toggle-bench]")) {
+      const isBench = playerRow.dataset.isBench !== "true";
+      try {
+        const response = await fetch(`${playerRow.dataset.playerEndpoint}/bench`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_bench: isBench }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to change roster status.");
+        }
+        playerRow.dataset.isBench = String(result.is_bench);
+        playerRow.querySelector("[data-player-status-cell]").textContent = result.is_bench ? "Substitute" : "Starter";
+        button.textContent = result.is_bench ? "Make starter" : "Set substitute";
+        showStatus(result.is_bench ? "Player moved to the substitutes." : "Player moved to the starters.", false);
+      } catch (error) {
+        showStatus(error.message);
+      }
+      return;
+    }
+
+    if (!window.confirm(`Delete ${playerRow.dataset.playerName}?`)) {
+      return;
+    }
+    try {
+      const response = await fetch(playerRow.dataset.playerEndpoint, { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to delete this player.");
+      }
+      playerRow.remove();
+      editRow.remove();
+      if (!playerList.querySelector("[data-player-row]")) {
+        const emptyRow = document.createElement("tr");
+        emptyRow.dataset.playerEmpty = "";
+        const emptyCell = document.createElement("td");
+        emptyCell.className = "text-secondary";
+        emptyCell.colSpan = 5;
+        emptyCell.textContent = "No players have been added to this team yet.";
+        emptyRow.append(emptyCell);
+        playerList.append(emptyRow);
+      }
+      showStatus("Player deleted.", false);
+    } catch (error) {
+      showStatus(error.message);
+    }
+  });
+
+  playerList.addEventListener("submit", async (event) => {
+    const form = event.target.closest("[data-player-edit-form]");
+    if (!form) {
+      return;
+    }
+    event.preventDefault();
+    showStatus("");
+    const formData = new FormData(form);
+    const payload = {
+      name: String(formData.get("name") || "").trim(),
+      number: Number(formData.get("number")),
+      position: String(formData.get("position") || ""),
+    };
+    try {
+      const response = await fetch(form.dataset.playerEndpoint, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to save player changes.");
+      }
+
+      const playerRow = playerList.querySelector(`[data-player-row][data-player-id="${result.id}"]`);
+      playerRow.dataset.playerName = result.name;
+      playerRow.dataset.playerNumber = result.number;
+      playerRow.dataset.playerPosition = result.position;
+      playerRow.querySelector("[data-player-name-cell]").textContent = result.name;
+      playerRow.querySelector("[data-player-number-cell]").textContent = result.number;
+      playerRow.querySelector("[data-player-position-cell]").textContent = result.position;
+      form.elements.name.value = result.name;
+      form.elements.number.value = result.number;
+      form.elements.position.value = result.position;
+      form.closest("[data-player-edit-row]").hidden = true;
+      playerRow.querySelector("[data-player-edit]").setAttribute("aria-expanded", "false");
+      showStatus("Player updated.", false);
+    } catch (error) {
+      showStatus(error.message);
+    }
+  });
+}
+
+function initializeRulesPagination() {
+  const results = document.querySelector("[data-rules-results]");
+  const rulesPanel = results?.closest(".page-panel");
+  if (!rulesPanel) {
+    return;
+  }
+
+  rulesPanel.addEventListener("click", async (event) => {
+    const link = event.target.closest("[data-rules-pagination] a[href]");
+    if (!link) {
+      return;
+    }
+    event.preventDefault();
+
+    const currentResults = rulesPanel.querySelector("[data-rules-results]");
+    const currentPagination = rulesPanel.querySelector("[data-rules-pagination]");
+    currentResults.setAttribute("aria-busy", "true");
+    const summary = currentPagination?.querySelector(".rules-page-summary");
+    if (summary) {
+      summary.textContent = "Loading rules…";
+    }
+
+    try {
+      const response = await fetch(link.href, { headers: { Accept: "text/html" } });
+      if (!response.ok) {
+        throw new Error("Unable to load this page of rules.");
+      }
+      const responseHtml = await response.text();
+      const nextDocument = new DOMParser().parseFromString(responseHtml, "text/html");
+      const nextResults = nextDocument.querySelector("[data-rules-results]");
+      const nextPagination = nextDocument.querySelector("[data-rules-pagination]");
+      if (!nextResults) {
+        throw new Error("The rules page did not include results.");
+      }
+
+      currentResults.replaceWith(nextResults);
+      if (currentPagination && nextPagination) {
+        currentPagination.replaceWith(nextPagination);
+      } else if (currentPagination) {
+        currentPagination.remove();
+      } else if (nextPagination) {
+        nextResults.after(nextPagination);
+      }
+      window.history.pushState({}, "", link.href);
+      initializeRuleHighlights(new URL(link.href).searchParams.get("q")?.trim() || "");
+    } catch (error) {
+      currentResults.removeAttribute("aria-busy");
+      if (summary) {
+        summary.textContent = error.message;
+      }
+      console.error(error);
+    }
+  });
+
+  window.addEventListener("popstate", () => window.location.reload());
+}
+
+function initializeRuleHighlights(searchQuery = null) {
+  const query = searchQuery ?? new URLSearchParams(window.location.search).get("q")?.trim();
+  const results = document.querySelector("[data-rules-results]");
+  if (!query || !results) {
+    return;
+  }
+
+  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matcher = new RegExp(escapedQuery, "giu");
+  const walker = document.createTreeWalker(results, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  let textNode = walker.nextNode();
+
+  while (textNode) {
+    textNodes.push(textNode);
+    textNode = walker.nextNode();
+  }
+
+  textNodes.forEach((node) => {
+    const text = node.nodeValue || "";
+    const fragment = document.createDocumentFragment();
+    let lastIndex = 0;
+    let match;
+    let hasMatch = false;
+
+    matcher.lastIndex = 0;
+    while ((match = matcher.exec(text)) !== null) {
+      hasMatch = true;
+      fragment.append(document.createTextNode(text.slice(lastIndex, match.index)));
+      const mark = document.createElement("mark");
+      mark.textContent = match[0];
+      fragment.append(mark);
+      lastIndex = matcher.lastIndex;
+    }
+
+    if (!hasMatch) {
+      return;
+    }
+
+    fragment.append(document.createTextNode(text.slice(lastIndex)));
+    node.replaceWith(fragment);
+  });
+}

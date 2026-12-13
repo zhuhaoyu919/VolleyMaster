@@ -1,0 +1,118 @@
+{% extends "layout.html" %}
+
+{% block title %}Home | VolleyMaster{% endblock %}
+
+{% block content %}
+<div class="home-page">
+  <section class="home-hero" aria-labelledby="home-title">
+    <div class="home-hero-copy">
+      <p class="eyebrow mb-2">VOLLEYBALL MATCH CONTROL</p>
+      <h1 class="display-5 fw-bold mb-3" id="home-title">VolleyMaster</h1>
+      <p class="lead mb-4">A focused match desk for team rosters, live scoring, court rotations, and the rules behind every rally.</p>
+      <div class="home-hero-actions">
+        <a class="btn btn-primary btn-lg" href="{{ url_for('scoreboard') }}">Open scoreboard</a>
+        <a class="btn btn-outline-light btn-lg" id="onboarding-add-team" href="{{ url_for('teams') }}">Add a team</a>
+      </div>
+    </div>
+
+    {% if match %}
+    <section class="home-live-overview" aria-labelledby="home-live-title">
+      <div class="home-live-heading">
+        <div>
+          <p class="eyebrow mb-1">MATCH SNAPSHOT</p>
+          <h2 class="h5 mb-0" id="home-live-title">{{ match["team_a_name"] }} <span class="text-secondary">vs</span> {{ match["team_b_name"] }}</h2>
+        </div>
+        <span class="live-indicator"><span aria-hidden="true"></span> {{ match["status"]|capitalize }}</span>
+      </div>
+      <div class="home-live-score" aria-label="Current set score">
+        <div class="home-live-team home-live-team--red">
+          <span>{{ match["team_a_name"] }}</span>
+          <strong>{{ match["score_a"] }}</strong>
+          <small>{{ match["sets_a"] }} sets</small>
+        </div>
+        <span class="home-live-divider" aria-hidden="true">:</span>
+        <div class="home-live-team home-live-team--blue">
+          <span>{{ match["team_b_name"] }}</span>
+          <strong>{{ match["score_b"] }}</strong>
+          <small>{{ match["sets_b"] }} sets</small>
+        </div>
+      </div>
+      <p class="home-current-set mb-0">Current set {{ match["current_set"] }}</p>
+    </section>
+    {% else %}
+    <section class="home-live-overview home-live-overview--empty" aria-labelledby="home-live-title">
+      <p class="eyebrow mb-1">MATCH SNAPSHOT</p>
+      <h2 class="h5 mb-2" id="home-live-title">No match on the board</h2>
+      <p class="mb-0">Add two teams to start tracking a match.</p>
+    </section>
+    {% endif %}
+  </section>
+
+  <section class="home-features" aria-labelledby="home-features-title">
+    <div class="home-section-heading">
+      <div>
+        <p class="eyebrow mb-1">FEATURES</p>
+        <h2 class="h3 mb-0" id="home-features-title">Everything around the match</h2>
+      </div>
+    </div>
+    <div class="row g-3 home-feature-grid">
+      <div class="col-12 col-md-4 home-feature-card-slot">
+        <article class="home-feature-card home-feature-card--roster h-100" data-card-tilt>
+          <p class="feature-kicker mb-2">TEAM MANAGEMENT</p>
+          <h3 class="h5">Roster and lineup</h3>
+          <p class="mb-3">Keep player numbers and positions ready for the next rotation.</p>
+          <a href="{{ url_for('teams') }}">Open teams <span aria-hidden="true">→</span></a>
+        </article>
+      </div>
+      <div class="col-12 col-md-4 home-feature-card-slot">
+        <article class="home-feature-card home-feature-card--score h-100" data-card-tilt>
+          <p class="feature-kicker mb-2">LIVE MATCH</p>
+          <h3 class="h5">Score and sets</h3>
+          <p class="mb-3">Track every point, review scoring history, and keep the set count visible.</p>
+          <a href="{{ url_for('scoreboard') }}">Open scoreboard <span aria-hidden="true">→</span></a>
+        </article>
+      </div>
+      <div class="col-12 col-md-4 home-feature-card-slot">
+        <article class="home-feature-card home-feature-card--rules h-100" data-card-tilt>
+          <p class="feature-kicker mb-2">ON-COURT REFERENCE</p>
+          <h3 class="h5">Rules at hand</h3>
+          <p class="mb-3">Search the rulebook by title, content, or category during a match.</p>
+          <a href="{{ url_for('rules') }}">Browse rules <span aria-hidden="true">→</span></a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="home-guide" aria-labelledby="home-guide-title">
+    <div class="home-section-heading">
+      <div>
+        <p class="eyebrow mb-1">MATCH WORKFLOW</p>
+        <h2 class="h3 mb-0" id="home-guide-title">From roster to final whistle</h2>
+      </div>
+    </div>
+    <ol class="home-stepper">
+      <li class="home-step">
+        <span class="home-step-mark" aria-hidden="true"></span>
+        <div>
+          <h3 class="h6">Set up both teams</h3>
+          <p class="mb-0">Add teams and their player rosters.</p>
+        </div>
+      </li>
+      <li class="home-step">
+        <span class="home-step-mark" aria-hidden="true"></span>
+        <div>
+          <h3 class="h6">Arrange the court</h3>
+          <p class="mb-0">Import each lineup, rotate positions, and make substitutions.</p>
+        </div>
+      </li>
+      <li class="home-step">
+        <span class="home-step-mark" aria-hidden="true"></span>
+        <div>
+          <h3 class="h6">Run the match</h3>
+          <p class="mb-0">Record points and keep the score history close.</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+</div>
+{% endblock %}

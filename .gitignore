@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+#database files
+*.db
+*.sqlite3
+
+#system files
+.DS_Store
+Thumbs.db
+.env

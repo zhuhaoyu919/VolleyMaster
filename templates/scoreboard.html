@@ -1,0 +1,196 @@
+{% extends "layout.html" %}
+
+{% block title %}Scoreboard | VolleyMaster{% endblock %}
+
+{% block content %}
+<section
+  class="scoreboard-shell"
+  data-scoreboard
+  {% if match %}
+  data-match-id="{{ match['id'] }}"
+  data-team-list-endpoint="{{ url_for('api_teams') }}"
+  data-match-teams-endpoint="{{ url_for('update_match_teams') }}"
+  data-sets-endpoint="{{ url_for('update_sets') }}"
+  data-team-a-id="{{ match['team_a_id'] or '' }}"
+  data-team-b-id="{{ match['team_b_id'] or '' }}"
+  data-sets-a="{{ match['sets_a'] }}"
+  data-sets-b="{{ match['sets_b'] }}"
+  data-current-set="{{ match['current_set'] }}"
+  data-timer-seconds="{{ match['timer_seconds'] }}"
+  data-current-server="{{ match['current_server'] or 'A' }}"
+  data-match-status="{{ match['status'] or 'setup' }}"
+  data-score-endpoint="{{ url_for('update_score') }}"
+  data-sync-endpoint="{{ url_for('sync_state') }}"
+  data-undo-endpoint="{{ url_for('undo_score') }}"
+  data-undo-available="{{ 'true' if can_undo else 'false' }}"
+  data-timer-endpoint="{{ url_for('update_timer') }}"
+  data-reset-endpoint="{{ url_for('reset_match') }}"
+  data-history-endpoint="{{ url_for('score_events', match_id=match['id']) }}"
+  {% endif %}
+>
+  {% if match %}
+  <div class="text-center mb-4">
+    <p class="eyebrow mb-1">LIVE MATCH CENTER</p>
+    <h1 class="display-6 fw-bold mb-2">Scoreboard</h1>
+    <p class="text-secondary mb-0">Live score and match timer</p>
+    <p class="scoreboard-shortcut-hint mt-2 mb-0">
+      裁判提示：<kbd>A</kbd>键红队加分，<kbd>L</kbd>键蓝队加分，<kbd>空格</kbd>暂停计时
+    </p>
+  </div>
+
+  <section class="win-probability-panel mb-4" aria-labelledby="win-probability-title">
+    <div class="win-probability-heading">
+      <div>
+        <p class="eyebrow mb-1">CURRENT SET</p>
+        <h2 class="h6 mb-0" id="win-probability-title">Estimated win probability</h2>
+      </div>
+      <div class="win-probability-values" aria-live="polite">
+        <span>RED <strong data-win-value="a">{{ win_probability['a'] }}%</strong></span>
+        <span>BLUE <strong data-win-value="b">{{ win_probability['b'] }}%</strong></span>
+      </div>
+    </div>
+    <div
+      class="win-probability-bar mt-3"
+      data-win-probability-bar
+      role="img"
+      aria-label="Red team {{ win_probability['a'] }} percent, Blue team {{ win_probability['b'] }} percent"
+    >
+      <span class="win-probability-segment win-probability-segment--red" data-win-segment="a" style="flex-basis: {{ win_probability['a'] }}%"></span>
+      <span class="win-probability-segment win-probability-segment--blue" data-win-segment="b" style="flex-basis: {{ win_probability['b'] }}%"></span>
+    </div>
+  </section>
+
+  <div class="row g-4 align-items-stretch scoreboard-row" data-scoreboard-row>
+    <div class="col-12 col-md-4" data-team-panel="A" data-team-name="{{ match['team_a_name'] }}">
+      <article class="card score-card score-card--red h-100 shadow-sm">
+        <div class="card-body text-center d-flex flex-column">
+          <p class="team-label mb-2">RED TEAM · A</p>
+          <label class="visually-hidden" for="scoreboard-team-a">Red team</label>
+          <select class="form-select scoreboard-team-picker mx-auto mb-2" id="scoreboard-team-a" data-team-select="A">
+            <option value="">Choose a team</option>
+          </select>
+          <h2 class="h3 fw-bold">
+            <span data-team-name-label="A">{{ match["team_a_name"] }}</span>
+            <span class="serve-indicator" data-server-indicator="A" role="img" aria-label="发球方" title="发球方" {% if (match["current_server"] or 'A') != 'A' %}hidden{% endif %}>🏐</span>
+          </h2>
+          <div class="score-value" data-score="a">{{ match["score_a"] }}</div>
+          <div class="score-controls mt-auto d-flex justify-content-center gap-2">
+            <button class="btn btn-danger btn-lg score-button" type="button" data-team="a" data-action="increment" aria-label="Add one point to {{ match['team_a_name'] }}">+</button>
+            <button class="btn btn-outline-danger btn-lg score-button" type="button" data-team="a" data-action="decrement" aria-label="Remove one point from {{ match['team_a_name'] }}">−</button>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div class="col-12 col-md-4" data-center-panel>
+      <div class="scoreboard-center-stack">
+        <div class="timer-panel text-center d-flex flex-column align-items-center justify-content-center">
+          <p class="eyebrow mb-1">MATCH TIMER</p>
+          <div class="timer-display" data-timer-display aria-live="off">00:00:00</div>
+          <button class="btn btn-dark btn-lg mt-2" id="timer-toggle" type="button" aria-pressed="false">Start</button>
+          <p class="timer-save-status mt-2 mb-0" data-timer-status role="status" aria-live="polite">Timer paused</p>
+        </div>
+
+        <section class="set-score-panel" aria-labelledby="set-score-title">
+          <div class="set-score-heading">
+            <div>
+              <p class="eyebrow mb-1">MATCH SCORE</p>
+              <h2 class="h6 mb-0" id="set-score-title">Sets</h2>
+            </div>
+          <span class="current-set-label" data-current-set>SET {{ match["current_set"] }}</span>
+          </div>
+          <div class="set-score-pair" data-set-score-pair aria-label="Set wins">
+            <div class="set-score-team set-score-team--red" data-set-team="A">
+              <span>RED</span>
+              <span class="set-adjustments">
+                <button class="btn btn-outline-danger set-adjustment-button" type="button" data-set-team-action="a" data-action="decrement" aria-label="Decrease Red team's sets">−</button>
+                <strong data-set-score="a">{{ match["sets_a"] }}</strong>
+                <button class="btn btn-outline-danger set-adjustment-button" type="button" data-set-team-action="a" data-action="increment" aria-label="Increase Red team's sets">+</button>
+              </span>
+            </div>
+            <span class="set-score-divider" data-set-divider aria-hidden="true">:</span>
+            <div class="set-score-team set-score-team--blue" data-set-team="B">
+              <span class="set-adjustments">
+                <button class="btn btn-outline-primary set-adjustment-button" type="button" data-set-team-action="b" data-action="decrement" aria-label="Decrease Blue team's sets">−</button>
+                <strong data-set-score="b">{{ match["sets_b"] }}</strong>
+                <button class="btn btn-outline-primary set-adjustment-button" type="button" data-set-team-action="b" data-action="increment" aria-label="Increase Blue team's sets">+</button>
+              </span>
+              <span>BLUE</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-4" data-team-panel="B" data-team-name="{{ match['team_b_name'] }}">
+      <article class="card score-card score-card--blue h-100 shadow-sm">
+        <div class="card-body text-center d-flex flex-column">
+          <p class="team-label mb-2">BLUE TEAM · B</p>
+          <label class="visually-hidden" for="scoreboard-team-b">Blue team</label>
+          <select class="form-select scoreboard-team-picker mx-auto mb-2" id="scoreboard-team-b" data-team-select="B">
+            <option value="">Choose a team</option>
+          </select>
+          <h2 class="h3 fw-bold">
+            <span data-team-name-label="B">{{ match["team_b_name"] }}</span>
+            <span class="serve-indicator" data-server-indicator="B" role="img" aria-label="发球方" title="发球方" {% if (match["current_server"] or 'A') != 'B' %}hidden{% endif %}>🏐</span>
+          </h2>
+          <div class="score-value" data-score="b">{{ match["score_b"] }}</div>
+          <div class="score-controls mt-auto d-flex justify-content-center gap-2">
+            <button class="btn btn-primary btn-lg score-button" type="button" data-team="b" data-action="increment" aria-label="Add one point to {{ match['team_b_name'] }}">+</button>
+            <button class="btn btn-outline-primary btn-lg score-button" type="button" data-team="b" data-action="decrement" aria-label="Remove one point from {{ match['team_b_name'] }}">−</button>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <div class="scoreboard-actions mt-4" role="group" aria-label="比分操作">
+    <button class="btn btn-outline-dark" type="button" data-undo-score disabled>撤销</button>
+    <button class="btn btn-outline-secondary" type="button" data-swap-sides aria-pressed="false">换边</button>
+    <button class="btn btn-outline-danger" type="button" data-reset-match>重置比赛</button>
+    <button
+      class="btn btn-outline-info"
+      type="button"
+      data-bs-toggle="offcanvas"
+      data-bs-target="#scoreHistoryPanel"
+      aria-controls="scoreHistoryPanel"
+    >得分明细</button>
+  </div>
+
+  <div class="alert alert-danger d-none mt-3" data-score-error role="alert"></div>
+  <p class="scoreboard-team-status mt-2 mb-0 d-none" data-team-select-status role="status" aria-live="polite"></p>
+
+  <div
+    class="offcanvas offcanvas-end"
+    tabindex="-1"
+    id="scoreHistoryPanel"
+    aria-labelledby="scoreHistoryTitle"
+    data-score-history
+  >
+    <div class="offcanvas-header">
+      <h2 class="offcanvas-title h5" id="scoreHistoryTitle">得分明细</h2>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+    </div>
+    <div class="offcanvas-body">
+      <p class="small text-secondary" data-score-history-status role="status" aria-live="polite"></p>
+      <div class="table-responsive">
+        <table class="table table-sm table-striped align-middle d-none" data-score-history-table>
+          <thead>
+            <tr>
+              <th scope="col">时间</th>
+              <th scope="col">队伍</th>
+              <th scope="col">动作</th>
+            </tr>
+          </thead>
+          <tbody data-score-history-rows></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="alert alert-warning" role="status">
+    Add at least two teams to create a default match for the scoreboard.
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

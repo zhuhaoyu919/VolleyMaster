@@ -1,0 +1,173 @@
+{% extends "layout.html" %}
+
+{% block title %}{{ team["name"] }} | VolleyMaster{% endblock %}
+
+{% block content %}
+<section
+  data-team-detail
+  data-player-collection-endpoint="{{ url_for('create_player', team_id=team['id']) }}"
+  data-coach-endpoint="{{ url_for('create_coach', team_id=team['id']) }}"
+  data-auto-lineup-endpoint="{{ url_for('auto_lineup', team_id=team['id']) }}"
+>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+      <a class="btn btn-outline-secondary btn-sm mb-3" href="{{ url_for('teams') }}">Back to teams</a>
+      <p class="eyebrow mb-1">TEAM ROSTER</p>
+      <h1 class="h2 fw-bold mb-0">{{ team["name"] }}</h1>
+    </div>
+  </div>
+
+  <p class="alert alert-danger d-none" data-roster-status role="alert"></p>
+
+  <div class="row g-4">
+    <div class="col-lg-4">
+      <div class="card shadow-sm h-100">
+        <div class="card-body">
+          <div class="nav nav-tabs mb-3" role="tablist" aria-label="Add to team roster">
+            <button class="nav-link active" id="player-roster-tab" type="button" role="tab" aria-controls="player-roster-panel" aria-selected="true" data-roster-tab="player">New player</button>
+            <button class="nav-link" id="coach-roster-tab" type="button" role="tab" aria-controls="coach-roster-panel" aria-selected="false" data-roster-tab="coach">New coach</button>
+          </div>
+
+          <section id="player-roster-panel" data-roster-panel="player" role="tabpanel" aria-labelledby="player-roster-tab">
+            <h2 class="h5 card-title">Add a player</h2>
+            <form method="post" action="{{ url_for('team_detail', team_id=team['id']) }}" data-player-form>
+              <div class="mb-3">
+                <label class="form-label" for="player-name">Name</label>
+                <input class="form-control" id="player-name" name="name" type="text" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="player-number">Number</label>
+                <input class="form-control" id="player-number" name="number" type="number" min="0" required>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="player-position">Position</label>
+                <select class="form-select" id="player-position" name="position" required>
+                  <option value="" selected disabled>Choose a position</option>
+                  <option value="Outside Hitter">主攻 (Outside Hitter)</option>
+                  <option value="Middle Blocker">副攻 (Middle Blocker)</option>
+                  <option value="Setter">二传 (Setter)</option>
+                  <option value="Opposite">接应 (Opposite)</option>
+                  <option value="Libero">自由人 (Libero)</option>
+                </select>
+              </div>
+              <div class="form-check mb-3">
+                <input class="form-check-input" id="player-is-bench" name="is_bench" type="checkbox" value="1">
+                <label class="form-check-label" for="player-is-bench">Add as substitute</label>
+              </div>
+              <button class="btn btn-primary" type="submit">Add player</button>
+            </form>
+          </section>
+
+          <section id="coach-roster-panel" data-roster-panel="coach" role="tabpanel" aria-labelledby="coach-roster-tab" hidden>
+            <h2 class="h5 card-title">Add a coach</h2>
+            <form method="post" action="{{ url_for('team_detail', team_id=team['id']) }}" data-coach-form>
+              <input type="hidden" name="entity" value="coach">
+              <div class="mb-3">
+                <label class="form-label" for="coach-name">Name</label>
+                <input class="form-control" id="coach-name" name="name" type="text" required>
+              </div>
+              <button class="btn btn-primary" type="submit">Add coach</button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-8">
+      <div class="card shadow-sm mb-4">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h2 class="h5 card-title mb-0">Players</h2>
+            <button class="btn btn-primary" type="button" data-auto-lineup>Auto Lineup</button>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Number</th>
+                  <th scope="col">Position</th>
+                  <th scope="col">Roster status</th>
+                  <th scope="col" class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody data-player-list>
+                {% for player in players %}
+                <tr
+                  data-player-row
+                  data-player-id="{{ player['id'] }}"
+                  data-player-name="{{ player['name'] }}"
+                  data-player-number="{{ player['number'] }}"
+                  data-player-position="{{ player['position'] }}"
+                  data-is-bench="{{ 'true' if player['is_bench'] else 'false' }}"
+                  data-player-endpoint="{{ url_for('player_resource', player_id=player['id']) }}"
+                >
+                  <td data-player-name-cell>{{ player["name"] }}</td>
+                  <td data-player-number-cell>{{ player["number"] }}</td>
+                  <td data-player-position-cell>{{ player["position"] }}</td>
+                  <td data-player-status-cell>{% if player["is_bench"] %}Substitute{% else %}Starter{% endif %}</td>
+                  <td class="text-end text-nowrap">
+                    <a class="btn btn-outline-info btn-sm" href="{{ url_for('player_stats_page', player_id=player['id']) }}">Stats</a>
+                    <button class="btn btn-outline-light btn-sm" type="button" data-player-edit aria-expanded="false" aria-controls="edit-player-{{ player['id'] }}">Edit</button>
+                    <button class="btn btn-outline-info btn-sm" type="button" data-player-toggle-bench>{% if player["is_bench"] %}Make starter{% else %}Set substitute{% endif %}</button>
+                    <button class="btn btn-outline-danger btn-sm" type="button" data-player-delete>Delete</button>
+                  </td>
+                </tr>
+                <tr id="edit-player-{{ player['id'] }}" data-player-edit-row data-player-id="{{ player['id'] }}" hidden>
+                  <td colspan="5">
+                    <form class="row g-2 align-items-end" data-player-edit-form data-player-id="{{ player['id'] }}" data-player-endpoint="{{ url_for('player_resource', player_id=player['id']) }}">
+                      <div class="col-sm-4">
+                        <label class="form-label" for="edit-player-name-{{ player['id'] }}">Name</label>
+                        <input class="form-control" id="edit-player-name-{{ player['id'] }}" name="name" type="text" value="{{ player['name'] }}" required>
+                      </div>
+                      <div class="col-sm-2">
+                        <label class="form-label" for="edit-player-number-{{ player['id'] }}">Number</label>
+                        <input class="form-control" id="edit-player-number-{{ player['id'] }}" name="number" type="number" min="0" value="{{ player['number'] }}" required>
+                      </div>
+                      <div class="col-sm-4">
+                        <label class="form-label" for="edit-player-position-{{ player['id'] }}">Position</label>
+                        <select class="form-select" id="edit-player-position-{{ player['id'] }}" name="position" required>
+                          {% if player['position'] not in ['Outside Hitter', 'Middle Blocker', 'Setter', 'Opposite', 'Libero'] %}
+                          <option value="{{ player['position'] or '' }}" selected>{{ player['position'] or 'Choose a position' }}</option>
+                          {% endif %}
+                          <option value="Outside Hitter" {% if player['position'] == 'Outside Hitter' %}selected{% endif %}>主攻 (Outside Hitter)</option>
+                          <option value="Middle Blocker" {% if player['position'] == 'Middle Blocker' %}selected{% endif %}>副攻 (Middle Blocker)</option>
+                          <option value="Setter" {% if player['position'] == 'Setter' %}selected{% endif %}>二传 (Setter)</option>
+                          <option value="Opposite" {% if player['position'] == 'Opposite' %}selected{% endif %}>接应 (Opposite)</option>
+                          <option value="Libero" {% if player['position'] == 'Libero' %}selected{% endif %}>自由人 (Libero)</option>
+                        </select>
+                      </div>
+                      <div class="col-sm-2 d-flex gap-2">
+                        <button class="btn btn-primary" type="submit">Save</button>
+                        <button class="btn btn-outline-secondary" type="button" data-player-edit-cancel>Cancel</button>
+                      </div>
+                    </form>
+                  </td>
+                </tr>
+                {% else %}
+                <tr data-player-empty>
+                  <td class="text-secondary" colspan="5">No players have been added to this team yet.</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <h2 class="h5 card-title">Coaches</h2>
+          <ul class="list-group list-group-flush" data-coach-list>
+            {% for coach in coaches %}
+            <li class="list-group-item px-0" data-coach-id="{{ coach['id'] }}">{{ coach["name"] }}</li>
+            {% else %}
+            <li class="list-group-item text-secondary px-0" data-coach-empty>No coaches have been added to this team yet.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

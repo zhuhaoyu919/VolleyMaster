@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+
+{% block title %}{{ player['name'] }} · Player stats | VolleyMaster{% endblock %}
+
+{% block page_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+{% endblock %}
+
+{% block content %}
+<section
+  class="page-panel player-stats-page"
+  data-player-stats
+  data-stats-endpoint="{{ url_for('player_stats', player_id=player['id']) }}"
+>
+  <div class="player-stats-heading">
+    <div>
+      <a class="btn btn-outline-secondary btn-sm mb-3" href="{{ url_for('team_detail', team_id=player['team_id']) }}">返回球队名单</a>
+      <p class="eyebrow mb-1">PLAYER REPORT</p>
+      <h1 class="h2 fw-bold mb-1">{{ player['name'] }}</h1>
+      <p class="player-stats-meta mb-0">
+        {{ player['team_name'] }} · #{{ player['number'] }} · {{ player['position'] or 'Position not set' }}
+      </p>
+    </div>
+    <span class="player-stats-number" aria-label="球衣号码 {{ player['number'] }}">#{{ player['number'] }}</span>
+  </div>
+
+  <article class="player-stats-card mt-4" aria-labelledby="player-radar-title">
+    <div class="player-stats-card-heading">
+      <div>
+        <p class="eyebrow mb-1">RECORDED ACTIONS</p>
+        <h2 class="h5 mb-1" id="player-radar-title">技术统计雷达图</h2>
+        <p class="player-stats-description mb-0" id="player-stats-description">
+          图表显示系统已记录的扣球、发球、拦网、防守和失误次数。下方列表提供相同数据的文本版。
+        </p>
+      </div>
+      <p class="player-stats-status mb-0" data-stats-status role="status" aria-live="polite">正在加载统计数据…</p>
+    </div>
+
+    <div class="player-radar-frame mt-3">
+      <canvas
+        data-player-radar
+        role="img"
+        aria-label="球员扣球、发球、拦网、防守和失误次数雷达图"
+        aria-describedby="player-stats-description player-stats-values"
+      ></canvas>
+    </div>
+
+    <dl class="player-stats-values mt-3 mb-0" id="player-stats-values" data-player-stats-values>
+      <div><dt>扣球</dt><dd data-stat-value="spike_scores">—</dd></div>
+      <div><dt>发球</dt><dd data-stat-value="serve_scores">—</dd></div>
+      <div><dt>拦网</dt><dd data-stat-value="block_scores">—</dd></div>
+      <div><dt>防守</dt><dd data-stat-value="defense_saves">—</dd></div>
+      <div><dt>失误</dt><dd data-stat-value="errors">—</dd></div>
+    </dl>
+  </article>
+</section>
+{% endblock %}

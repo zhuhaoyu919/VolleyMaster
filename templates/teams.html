@@ -1,0 +1,114 @@
+{% extends "layout.html" %}
+
+{% block title %}Teams | VolleyMaster{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <p class="eyebrow mb-1">TEAM MANAGEMENT</p>
+    <h1 class="h2 fw-bold mb-0">Teams</h1>
+  </div>
+</div>
+
+<div class="teams-page" data-teams-page>
+  <div class="row g-4">
+    <div class="col-lg-4">
+      <div class="card shadow-sm h-100">
+        <div class="card-body">
+          <h2 class="h5 card-title">Add a team</h2>
+          <p class="card-text text-secondary">Create a team to start managing its roster.</p>
+          <form method="post" action="{{ url_for('teams') }}">
+            <div class="mb-3">
+              <label class="form-label" for="team-name">Team name</label>
+              <input class="form-control" id="team-name" name="name" type="text" required>
+            </div>
+            <button class="btn btn-primary" type="submit">Add team</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-8">
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <h2 class="h5 card-title">Existing teams</h2>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th scope="col">No.</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Roster</th>
+                  <th scope="col" class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody data-team-list>
+                {% for team in teams %}
+                <tr data-team-row data-team-id="{{ team['id'] }}" data-team-name="{{ team['name'] }}" data-team-endpoint="{{ url_for('team_resource', team_id=team['id']) }}">
+                  <td>{{ loop.index }}</td>
+                  <td>
+                  <a href="{{ url_for('team_detail', team_id=team['id']) }}" data-team-name-link>{{ team["name"] }}</a>
+                  <form class="team-rename-form mt-2" data-team-rename-form hidden>
+                    <label class="visually-hidden" for="rename-team-{{ team['id'] }}">New name for {{ team["name"] }}</label>
+                    <div class="input-group input-group-sm">
+                      <input class="form-control" id="rename-team-{{ team['id'] }}" name="name" type="text" value="{{ team['name'] }}" required>
+                      <button class="btn btn-primary" type="submit">Save</button>
+                      <button class="btn btn-outline-secondary" type="button" data-team-rename-cancel>Cancel</button>
+                    </div>
+                  </form>
+                  </td>
+                  <td>
+                    <a class="btn btn-outline-primary btn-sm" href="{{ url_for('team_detail', team_id=team['id']) }}">View team</a>
+                  </td>
+                  <td class="text-end text-nowrap">
+                  <button class="btn btn-outline-light btn-sm" type="button" data-team-rename aria-expanded="false">Rename</button>
+                    <button class="btn btn-outline-danger btn-sm" type="button" data-team-delete>Delete</button>
+                  </td>
+                </tr>
+                {% else %}
+                <tr>
+                  <td class="text-secondary" colspan="4">No teams have been added yet.</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="teams-overview" aria-labelledby="teams-overview-title">
+    <div class="home-section-heading">
+      <div>
+        <p class="eyebrow mb-1">GLOBAL OVERVIEW</p>
+        <h2 class="h3 mb-0" id="teams-overview-title">League totals</h2>
+      </div>
+    </div>
+    <div class="row g-3">
+      <div class="col-12 col-md-4">
+        <article class="home-feature-card teams-stat-card teams-stat-card--teams h-100">
+          <p class="feature-kicker mb-1">TOTAL TEAMS</p>
+          <strong class="teams-stat-value" data-stat-value="teams" data-stat-count="{{ stats['team_count'] }}">{{ stats["team_count"] }}</strong>
+          <p class="mb-0">Registered teams</p>
+        </article>
+      </div>
+      <div class="col-12 col-md-4">
+        <article class="home-feature-card teams-stat-card teams-stat-card--players h-100">
+          <p class="feature-kicker mb-1">TOTAL PLAYERS</p>
+          <strong class="teams-stat-value" data-stat-value="players" data-stat-count="{{ stats['player_count'] }}">{{ stats["player_count"] }}</strong>
+          <p class="mb-0">Players across all rosters</p>
+        </article>
+      </div>
+      <div class="col-12 col-md-4">
+        <article class="home-feature-card teams-stat-card teams-stat-card--coaches h-100">
+          <p class="feature-kicker mb-1">TOTAL COACHES</p>
+          <strong class="teams-stat-value" data-stat-value="coaches" data-stat-count="{{ stats['coach_count'] }}">{{ stats["coach_count"] }}</strong>
+          <p class="mb-0">Coaches across all teams</p>
+        </article>
+      </div>
+    </div>
+  </section>
+  <p class="alert alert-danger mt-3 mb-0 d-none" data-team-management-status role="alert"></p>
+</div>
+{% endblock %}

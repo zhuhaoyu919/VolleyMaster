@@ -1,0 +1,125 @@
+{% extends "layout.html" %}
+
+{% block title %}Rotation | VolleyMaster{% endblock %}
+
+{% block content %}
+<section
+  class="rotation-shell"
+  data-rotation
+  data-team-players-endpoint="{{ url_for('api_team_players', team_id=0) }}"
+  data-substitution-endpoint="{{ url_for('substitute_team_players', team_id=0) }}"
+>
+  <header class="rotation-page-heading">
+    <div>
+      <p class="eyebrow mb-1">COURT SETUP</p>
+      <h1 class="h2 fw-bold mb-1">Rotation</h1>
+      <p class="text-secondary mb-0">Set both lineups, rotate independently, and manage substitutes.</p>
+    </div>
+  </header>
+
+  <div class="rotation-team-headings">
+    <div class="rotation-team-heading rotation-team-heading--a">
+      <span class="team-label">LEFT SIDE · RED</span>
+      <h2 data-team-name="a">Choose a team</h2>
+    </div>
+    <div class="rotation-team-heading rotation-team-heading--b">
+      <span class="team-label">RIGHT SIDE · BLUE</span>
+      <h2 data-team-name="b">Choose a team</h2>
+    </div>
+  </div>
+
+  <div class="full-court-stage" role="group" aria-label="Full volleyball court">
+    <div class="court-half court-half--a" data-court-side="a" role="group" aria-label="Left team court positions">
+      {% for position in [1, 2, 3, 4, 5, 6] %}
+      <button
+        class="court-position {% if position in [2, 3, 4] %}court-position--front{% else %}court-position--back{% endif %} {% if position == 1 %}court-position--server{% endif %}"
+        type="button"
+        data-position="{{ position }}"
+        aria-pressed="false"
+        aria-label="Left side, position {{ position }}"
+      >
+        <span class="position-number">{{ position }}</span>
+        {% if position == 1 %}<span class="server-position-label">SERVE</span>{% endif %}
+        <span class="court-player-number" data-player-number></span>
+        <span class="court-player-name" data-player-name>Open slot</span>
+        <span class="court-player-role" data-player-role></span>
+        <span class="player-badges">
+          <span class="player-badge player-badge--captain" data-captain-badge hidden aria-label="Team captain" title="Team captain">C</span>
+          <span class="player-badge player-badge--libero" data-libero-badge hidden>LIBERO</span>
+        </span>
+      </button>
+      {% endfor %}
+    </div>
+
+    <div class="court-net" aria-hidden="true"><span>NET</span></div>
+
+    <div class="court-half court-half--b" data-court-side="b" role="group" aria-label="Right team court positions">
+      {% for position in [1, 2, 3, 4, 5, 6] %}
+      <button
+        class="court-position {% if position in [2, 3, 4] %}court-position--front{% else %}court-position--back{% endif %} {% if position == 1 %}court-position--server{% endif %}"
+        type="button"
+        data-position="{{ position }}"
+        aria-pressed="false"
+        aria-label="Right side, position {{ position }}"
+      >
+        <span class="position-number">{{ position }}</span>
+        {% if position == 1 %}<span class="server-position-label">SERVE</span>{% endif %}
+        <span class="court-player-number" data-player-number></span>
+        <span class="court-player-name" data-player-name>Open slot</span>
+        <span class="court-player-role" data-player-role></span>
+        <span class="player-badges">
+          <span class="player-badge player-badge--captain" data-captain-badge hidden aria-label="Team captain" title="Team captain">C</span>
+          <span class="player-badge player-badge--libero" data-libero-badge hidden>LIBERO</span>
+        </span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="rotation-controls">
+    <section class="rotation-side-controls rotation-side-controls--a" data-side-controls="a" aria-label="Left team controls">
+      <label class="visually-hidden" for="team-picker-a">Team for the left side</label>
+      <select class="form-select team-picker" id="team-picker-a" data-team-picker>
+        <option value="">Choose a team</option>
+        {% for team in team_rosters %}
+        <option value="{{ team['id'] }}" {% if team['id'] == initial_team_a_id %}selected{% endif %}>{{ team['name'] }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-primary" type="button" data-import-team {% if not team_rosters %}disabled{% endif %}>Import Team</button>
+      <button class="btn btn-outline-light" type="button" data-rotate-side="a">Rotate</button>
+      <button class="btn btn-outline-info" type="button" data-toggle-bench="a" aria-expanded="false" aria-controls="bench-panel-a">Bench</button>
+    </section>
+
+    <section class="rotation-side-controls rotation-side-controls--b" data-side-controls="b" aria-label="Right team controls">
+      <label class="visually-hidden" for="team-picker-b">Team for the right side</label>
+      <select class="form-select team-picker" id="team-picker-b" data-team-picker>
+        <option value="">Choose a team</option>
+        {% for team in team_rosters %}
+        <option value="{{ team['id'] }}" {% if team['id'] == initial_team_b_id %}selected{% endif %}>{{ team['name'] }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-primary" type="button" data-import-team {% if not team_rosters %}disabled{% endif %}>Import Team</button>
+      <button class="btn btn-outline-light" type="button" data-rotate-side="b">Rotate</button>
+      <button class="btn btn-outline-info" type="button" data-toggle-bench="b" aria-expanded="false" aria-controls="bench-panel-b">Bench</button>
+    </section>
+  </div>
+
+  <div class="rotation-statuses">
+    <p class="rotation-status" data-side-status="a" role="status" aria-live="polite"></p>
+    <p class="rotation-status" data-side-status="b" role="status" aria-live="polite"></p>
+  </div>
+
+  <div class="rotation-benches">
+    <section class="bench-panel" id="bench-panel-a" data-bench-panel="a" aria-labelledby="bench-title-a" hidden>
+      <h2 class="h6 mb-3" id="bench-title-a">Left side bench</h2>
+      <div class="bench-roster" data-bench-list="a" role="group" aria-label="Left side substitute players"></div>
+    </section>
+    <section class="bench-panel" id="bench-panel-b" data-bench-panel="b" aria-labelledby="bench-title-b" hidden>
+      <h2 class="h6 mb-3" id="bench-title-b">Right side bench</h2>
+      <div class="bench-roster" data-bench-list="b" role="group" aria-label="Right side substitute players"></div>
+    </section>
+  </div>
+
+  <script type="application/json" id="rotation-rosters">{{ team_rosters|tojson }}</script>
+</section>
+{% endblock %}
