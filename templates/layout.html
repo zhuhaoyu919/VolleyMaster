@@ -31,7 +31,7 @@
     {% if request.endpoint == 'index' %}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intro.js@8.7.0/minified/introjs.min.css">
     {% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='24') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='25') }}">
   </head>
   <body>
     <div
@@ -128,7 +128,7 @@
     <script src="https://cdn.jsdelivr.net/npm/intro.js@8.7.0/minified/intro.min.js" defer></script>
     {% endif %}
     {% block page_scripts %}{% endblock %}
-    <script src="{{ url_for('static', filename='script.js', v='24') }}" defer></script>
+    <script src="{{ url_for('static', filename='script.js', v='25') }}" defer></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

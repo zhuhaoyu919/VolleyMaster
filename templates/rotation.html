@@ -8,6 +8,8 @@
   data-rotation
   data-team-players-endpoint="{{ url_for('api_team_players', team_id=0) }}"
   data-substitution-endpoint="{{ url_for('substitute_team_players', team_id=0) }}"
+  data-match-id="{{ match_id or '' }}"
+  data-lock-lineup-endpoint="{{ url_for('lock_match_lineup', match_id=match_id or 0) }}"
 >
   <header class="rotation-page-heading">
     <div>
@@ -107,6 +109,13 @@
   <div class="rotation-statuses">
     <p class="rotation-status" data-side-status="a" role="status" aria-live="polite"></p>
     <p class="rotation-status" data-side-status="b" role="status" aria-live="polite"></p>
+  </div>
+
+  <div class="rotation-entry-action">
+    <button class="btn btn-success btn-lg" type="button" data-enter-match {% if not match_id %}disabled{% endif %}>
+      锁定首发并进入比赛
+    </button>
+    <p class="rotation-entry-status mb-0" data-match-entry-status role="status" aria-live="polite"></p>
   </div>
 
   <div class="rotation-benches">

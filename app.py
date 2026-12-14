@@ -70,10 +70,171 @@ def snapshot_match_state(match):
         "score_a": match["score_a"] or 0,
         "score_b": match["score_b"] or 0,
         "current_server": match["current_server"] or "A",
+        "server_player_id": match["server_player_id"],
+        "server_position": match["server_position"] or 1,
+        "service_streak": match["service_streak"] or 0,
+        "rotation_count_a": match["rotation_count_a"] or 0,
+        "rotation_count_b": match["rotation_count_b"] or 0,
+        "last_exit_score_a": match["last_exit_score_a"],
+        "last_exit_score_b": match["last_exit_score_b"],
         "sets_a": match["sets_a"] or 0,
         "sets_b": match["sets_b"] or 0,
         "current_set": match["current_set"] or 1,
         "status": match["status"] or "setup",
+    }
+
+
+def service_round_for_side(match, side):
+    rotation_count = match[f"rotation_count_{side.lower()}"] or 0
+    return rotation_count % 6 + 1
+
+
+def starting_server_for_side(connection, match_id, side, rotation_count=0):
+    starting_position = rotation_count % 6 + 1
+    return connection.execute(
+        """
+        SELECT match_lineups.player_id
+        FROM match_lineups
+        WHERE match_lineups.match_id = ?
+          AND match_lineups.team_side = ?
+          AND match_lineups.position = ?
+        """,
+        (match_id, side, starting_position),
+    ).fetchone()
+
+
+def build_service_state(connection, match):
+    current_server = match["current_server"] or "A"
+    service_round = service_round_for_side(match, current_server)
+    rotation_counts = {
+        "A": match["rotation_count_a"] or 0,
+        "B": match["rotation_count_b"] or 0,
+    }
+    exit_scores = {
+        "A": match["last_exit_score_a"],
+        "B": match["last_exit_score_b"],
+    }
+    team_ids = (match["team_a_id"], match["team_b_id"])
+    team_names = {
+        row["id"]: row["name"]
+        for row in connection.execute(
+            "SELECT id, name FROM teams WHERE id IN (?, ?)",
+            team_ids,
+        ).fetchall()
+    }
+    lineup_rows = connection.execute(
+        """
+        SELECT
+            match_lineups.team_side,
+            match_lineups.position AS starting_position,
+            match_lineups.player_id,
+            match_lineups.is_libero,
+            players.name,
+            players.number
+        FROM match_lineups
+        LEFT JOIN players ON players.id = match_lineups.player_id
+        WHERE match_lineups.match_id = ?
+        ORDER BY match_lineups.team_side, match_lineups.position
+        """,
+        (match["id"],),
+    ).fetchall()
+    lineups = {"A": {}, "B": {}}
+    for row in lineup_rows:
+        lineups[row["team_side"]][row["starting_position"]] = row
+
+    server_player = None
+    server_player_id = match["server_player_id"]
+    if server_player_id is not None:
+        server_player = connection.execute(
+            "SELECT id, team_id, name, number FROM players WHERE id = ?",
+            (server_player_id,),
+        ).fetchone()
+
+    warnings = []
+    lineup_locked = bool(match["lineup_locked"])
+    if not lineup_locked:
+        warnings.append("未锁定首发阵容，发球人和位置核对不可用。")
+    elif any(len(lineups[side]) != 6 for side in ("A", "B")):
+        warnings.append("首发阵容快照不完整，无法核对发球轮次。")
+    else:
+        expected_server = lineups[current_server].get(service_round)
+        if expected_server is None or expected_server["player_id"] is None:
+            warnings.append("当前轮次的 1 号位球员缺失，请核对首发阵容。")
+        elif server_player_id != expected_server["player_id"]:
+            expected_number = expected_server["number"]
+            expected_name = expected_server["name"] or "未命名球员"
+            number_label = f"#{expected_number}" if expected_number is not None else "球员"
+            warnings.append(
+                f"当前发球人应为 {number_label} {expected_name}，请确认是否已轮转。"
+            )
+
+        if match["server_position"] != 1 or match["server_position"] not in {1, 5, 6}:
+            warnings.append("当前发球位置应为后排 1 号位，请核对轮转站位。")
+
+        front_row_positions = {2, 3, 4}
+        for side in ("A", "B"):
+            current_positions = {
+                (starting_position - 1 - rotation_counts[side]) % 6 + 1
+                for starting_position in lineups[side]
+            }
+            front_row_count = len(current_positions & front_row_positions)
+            back_row_count = len(current_positions & {1, 5, 6})
+            if current_positions != set(range(1, 7)) or front_row_count != 3 or back_row_count != 3:
+                warnings.append("前排与后排站位关系异常，请核对轮转位置。")
+                break
+
+    rounds = []
+    for side in ("A", "B"):
+        for starting_position in range(1, 7):
+            player = lineups[side].get(starting_position)
+            current_position = (
+                (starting_position - 1 - rotation_counts[side]) % 6 + 1
+                if player is not None
+                else None
+            )
+            rounds.append(
+                {
+                    "team_side": side,
+                    "team_name": team_names.get(team_ids[0 if side == "A" else 1]),
+                    "service_round": starting_position,
+                    "current_position": current_position,
+                    "player_id": player["player_id"] if player is not None else None,
+                    "player_name": player["name"] if player is not None else None,
+                    "player_number": player["number"] if player is not None else None,
+                    "is_libero": bool(player["is_libero"]) if player is not None else False,
+                    "service_streak": (
+                        match["service_streak"] or 0
+                        if side == current_server and player is not None
+                        and player["player_id"] == server_player_id
+                        else 0
+                    ),
+                    "exit_score": exit_scores[side],
+                    "is_current_server": (
+                        side == current_server
+                        and player is not None
+                        and player["player_id"] == server_player_id
+                    ),
+                }
+            )
+
+    return {
+        "match_id": match["id"],
+        "current_server": current_server,
+        "serving_team_name": team_names.get(
+            match["team_a_id"] if current_server == "A" else match["team_b_id"]
+        ),
+        "server_player_id": server_player_id,
+        "server_player_name": server_player["name"] if server_player is not None else None,
+        "server_player_number": server_player["number"] if server_player is not None else None,
+        "server_position": match["server_position"] or 1,
+        "service_round": service_round,
+        "service_streak": match["service_streak"] or 0,
+        "last_exit_scores": exit_scores,
+        "rotation_counts": rotation_counts,
+        "lineup_locked": lineup_locked,
+        "warning": warnings[0] if warnings else None,
+        "warnings": warnings,
+        "rounds": rounds if lineup_locked else [],
     }
 
 
@@ -170,6 +331,10 @@ def index():
 
 @app.route("/scoreboard")
 def scoreboard():
+    requested_match_id = request.args.get("match_id", type=int)
+    if requested_match_id is not None and requested_match_id < 1:
+        requested_match_id = None
+
     connection = get_db_connection()
     try:
         match = connection.execute(
@@ -185,15 +350,27 @@ def scoreboard():
                 COALESCE(matches.current_set, 1) AS current_set,
                 matches.timer_seconds,
                 matches.current_server,
+                matches.server_player_id,
+                matches.server_position,
+                matches.service_streak,
+                matches.last_exit_score_a,
+                matches.last_exit_score_b,
+                matches.rotation_count_a,
+                matches.rotation_count_b,
+                matches.lineup_locked,
                 matches.status,
                 COALESCE(team_a.name, 'Team A') AS team_a_name,
                 COALESCE(team_b.name, 'Team B') AS team_b_name
             FROM matches
             LEFT JOIN teams AS team_a ON team_a.id = matches.team_a_id
             LEFT JOIN teams AS team_b ON team_b.id = matches.team_b_id
-            ORDER BY matches.id
+            WHERE (? IS NULL OR matches.id = ?)
+            ORDER BY
+                CASE WHEN matches.status IN ('setup', 'live') THEN 0 ELSE 1 END,
+                matches.id DESC
             LIMIT 1
-            """
+            """,
+            (requested_match_id, requested_match_id),
         ).fetchone()
     finally:
         connection.close()
@@ -213,6 +390,21 @@ def scoreboard():
         win_probability=win_probability,
         can_undo=can_undo_score(match["id"]) if match else False,
     )
+
+
+@app.route("/api/match/<int:match_id>/service_state")
+def match_service_state(match_id):
+    connection = get_db_connection()
+    try:
+        match = connection.execute(
+            "SELECT * FROM matches WHERE id = ?",
+            (match_id,),
+        ).fetchone()
+        if match is None:
+            return jsonify(error="Match not found"), 404
+        return jsonify(build_service_state(connection, match))
+    finally:
+        connection.close()
 
 
 @app.route("/api/update_score", methods=["POST"])
@@ -275,7 +467,11 @@ def update_score():
                 """
                 SELECT score_a, score_b, current_server, status,
                        team_a_id, team_b_id,
-                       sets_a, sets_b, current_set
+                       sets_a, sets_b, current_set,
+                       server_player_id, server_position, service_streak,
+                       last_exit_score_a, last_exit_score_b,
+                       rotation_count_a, rotation_count_b, lineup_locked,
+                       id
                 FROM matches
                 WHERE id = ?
                 """,
@@ -309,18 +505,51 @@ def update_score():
             score_a = previous_state["score_a"]
             score_b = previous_state["score_b"]
             current_server = previous_state["current_server"]
+            server_player_id = previous_state["server_player_id"]
+            server_position = previous_state["server_position"]
+            service_streak = previous_state["service_streak"]
+            rotation_count_a = previous_state["rotation_count_a"]
+            rotation_count_b = previous_state["rotation_count_b"]
+            last_exit_score_a = previous_state["last_exit_score_a"]
+            last_exit_score_b = previous_state["last_exit_score_b"]
+            event_server_player_id = server_player_id
+            event_service_round = service_round_for_side(match, current_server)
+            is_exit_score = False
+            position_warning = build_service_state(connection, match)["warning"]
             event_type = None
             event_team = team.upper()
             tech_timeout = False
 
             if action == "increment":
+                scoring_side = team.upper()
                 if team == "a":
                     score_a += 1
                     scoring_team_score = score_a
                 else:
                     score_b += 1
                     scoring_team_score = score_b
-                current_server = team.upper()
+                is_exit_score = scoring_side != current_server
+                if is_exit_score:
+                    if current_server == "A":
+                        last_exit_score_a = previous_state["score_a"]
+                        rotation_count_b = (rotation_count_b + 1) % 6
+                        next_rotation_count = rotation_count_b
+                    else:
+                        last_exit_score_b = previous_state["score_b"]
+                        rotation_count_a = (rotation_count_a + 1) % 6
+                        next_rotation_count = rotation_count_a
+                    next_server = starting_server_for_side(
+                        connection,
+                        match_id,
+                        scoring_side,
+                        next_rotation_count,
+                    )
+                    server_player_id = next_server["player_id"] if next_server else None
+                    server_position = 1
+                    service_streak = 0
+                    current_server = scoring_side
+                else:
+                    service_streak += 1
                 status = "live"
                 event_type = player_event_type or "score"
                 tech_timeout = scoring_team_score in {8, 16}
@@ -334,19 +563,51 @@ def update_score():
             connection.execute(
                 """
                 UPDATE matches
-                SET score_a = ?, score_b = ?, current_server = ?, status = ?
+                SET score_a = ?, score_b = ?, current_server = ?, status = ?,
+                    server_player_id = ?, server_position = ?, service_streak = ?,
+                    rotation_count_a = ?, rotation_count_b = ?,
+                    last_exit_score_a = ?, last_exit_score_b = ?
                 WHERE id = ?
                 """,
-                (score_a, score_b, current_server, status, match_id),
+                (
+                    score_a,
+                    score_b,
+                    current_server,
+                    status,
+                    server_player_id,
+                    server_position,
+                    service_streak,
+                    rotation_count_a,
+                    rotation_count_b,
+                    last_exit_score_a,
+                    last_exit_score_b,
+                    match_id,
+                ),
             )
             if event_type:
                 connection.execute(
                     """
-                    INSERT INTO score_events (match_id, team, event_type, player_id)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO score_events (
+                        match_id, team, event_type, player_id,
+                        server_player_id, service_round, is_exit_score
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (match_id, event_team, event_type, player_id),
+                    (
+                        match_id,
+                        event_team,
+                        event_type,
+                        player_id,
+                        event_server_player_id,
+                        event_service_round,
+                        int(is_exit_score),
+                    ),
                 )
+            updated_match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            service_state = build_service_state(connection, updated_match)
             connection.commit()
             if (score_a, score_b) != (previous_state["score_a"], previous_state["score_b"]):
                 _score_undo_stacks[match_id].append(previous_state)
@@ -363,6 +624,15 @@ def update_score():
         score_a=score_a,
         score_b=score_b,
         current_server=current_server,
+        server_player_id=server_player_id,
+        server_position=server_position,
+        service_streak=service_streak,
+        rotation_count_a=rotation_count_a,
+        rotation_count_b=rotation_count_b,
+        last_exit_score_a=last_exit_score_a,
+        last_exit_score_b=last_exit_score_b,
+        service_state=service_state,
+        warning=position_warning,
         status=status,
         tech_timeout=tech_timeout,
         win_probability=calculate_win_probability(score_a, score_b, current_server),
@@ -408,6 +678,29 @@ def sync_state():
         not isinstance(status, str) or status not in {"setup", "live", "finished"}
     ):
         return jsonify(error="status must be 'setup', 'live', or 'finished'"), 400
+    server_player_id = payload.get("server_player_id")
+    if server_player_id is not None and (type(server_player_id) is not int or server_player_id < 1):
+        return jsonify(error="server_player_id must be a positive integer or null"), 400
+    server_position = payload.get("server_position")
+    if server_position is not None and (
+        type(server_position) is not int or server_position not in range(1, 7)
+    ):
+        return jsonify(error="server_position must be between 1 and 6"), 400
+    service_streak = payload.get("service_streak")
+    if service_streak is not None and (type(service_streak) is not int or service_streak < 0):
+        return jsonify(error="service_streak must be a non-negative integer"), 400
+    rotation_count_a = payload.get("rotation_count_a")
+    rotation_count_b = payload.get("rotation_count_b")
+    for rotation_count in (rotation_count_a, rotation_count_b):
+        if rotation_count is not None and (
+            type(rotation_count) is not int or rotation_count not in range(0, 6)
+        ):
+            return jsonify(error="rotation counts must be integers from 0 to 5"), 400
+    last_exit_score_a = payload.get("last_exit_score_a")
+    last_exit_score_b = payload.get("last_exit_score_b")
+    for exit_score in (last_exit_score_a, last_exit_score_b):
+        if exit_score is not None and (type(exit_score) is not int or exit_score < 0):
+            return jsonify(error="exit scores must be non-negative integers or null"), 400
     if not isinstance(event_type, str) or event_type not in {"rollback", "set"}:
         return jsonify(error="event_type must be 'rollback' or 'set'"), 400
 
@@ -417,8 +710,7 @@ def sync_state():
             connection.execute("BEGIN IMMEDIATE")
             match = connection.execute(
                 """
-                SELECT score_a, score_b, current_server, status,
-                       sets_a, sets_b, current_set
+                SELECT *
                 FROM matches
                 WHERE id = ?
                 """,
@@ -438,10 +730,68 @@ def sync_state():
             restored_sets_a = (match["sets_a"] or 0) if sets_a is None else sets_a
             restored_sets_b = (match["sets_b"] or 0) if sets_b is None else sets_b
             restored_current_set = (match["current_set"] or 1) if current_set is None else current_set
+            restored_server_player_id = (
+                match["server_player_id"]
+                if "server_player_id" not in payload
+                else server_player_id
+            )
+            restored_server_position = (
+                (match["server_position"] or 1)
+                if server_position is None
+                else server_position
+            )
+            restored_service_streak = (
+                (match["service_streak"] or 0)
+                if service_streak is None
+                else service_streak
+            )
+            restored_rotation_count_a = (
+                (match["rotation_count_a"] or 0)
+                if rotation_count_a is None
+                else rotation_count_a
+            )
+            restored_rotation_count_b = (
+                (match["rotation_count_b"] or 0)
+                if rotation_count_b is None
+                else rotation_count_b
+            )
+            restored_last_exit_score_a = (
+                match["last_exit_score_a"]
+                if "last_exit_score_a" not in payload
+                else last_exit_score_a
+            )
+            restored_last_exit_score_b = (
+                match["last_exit_score_b"]
+                if "last_exit_score_b" not in payload
+                else last_exit_score_b
+            )
+            if event_type == "set":
+                restored_server_position = 1
+                restored_service_streak = 0
+                restored_rotation_count_a = 0
+                restored_rotation_count_b = 0
+                restored_last_exit_score_a = None
+                restored_last_exit_score_b = None
+                next_set_server = starting_server_for_side(
+                    connection,
+                    match_id,
+                    server,
+                    0,
+                ) if match["lineup_locked"] else None
+                restored_server_player_id = (
+                    next_set_server["player_id"] if next_set_server else None
+                )
             restored_state = {
                 "score_a": score_a,
                 "score_b": score_b,
                 "current_server": server,
+                "server_player_id": restored_server_player_id,
+                "server_position": restored_server_position,
+                "service_streak": restored_service_streak,
+                "rotation_count_a": restored_rotation_count_a,
+                "rotation_count_b": restored_rotation_count_b,
+                "last_exit_score_a": restored_last_exit_score_a,
+                "last_exit_score_b": restored_last_exit_score_b,
                 "sets_a": restored_sets_a,
                 "sets_b": restored_sets_b,
                 "current_set": restored_current_set,
@@ -457,7 +807,9 @@ def sync_state():
                 """
                 UPDATE matches
                 SET score_a = ?, score_b = ?, sets_a = ?, sets_b = ?, current_set = ?,
-                    current_server = ?, status = ?
+                    current_server = ?, status = ?, server_player_id = ?,
+                    server_position = ?, service_streak = ?, rotation_count_a = ?,
+                    rotation_count_b = ?, last_exit_score_a = ?, last_exit_score_b = ?
                 WHERE id = ?
                 """,
                 (
@@ -468,16 +820,36 @@ def sync_state():
                     restored_current_set,
                     server,
                     restored_status,
+                    restored_server_player_id,
+                    restored_server_position,
+                    restored_service_streak,
+                    restored_rotation_count_a,
+                    restored_rotation_count_b,
+                    restored_last_exit_score_a,
+                    restored_last_exit_score_b,
                     match_id,
                 ),
             )
             connection.execute(
                 """
-                INSERT INTO score_events (match_id, team, event_type)
-                VALUES (?, ?, ?)
+                INSERT INTO score_events (
+                    match_id, team, event_type, server_player_id, service_round
+                )
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (match_id, server, "undo" if event_type == "rollback" else "set"),
+                (
+                    match_id,
+                    server,
+                    "undo" if event_type == "rollback" else "set",
+                    restored_server_player_id,
+                    (restored_rotation_count_a if server == "A" else restored_rotation_count_b) % 6 + 1,
+                ),
             )
+            updated_match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            service_state = build_service_state(connection, updated_match)
             connection.commit()
             if event_type == "rollback":
                 undo_stack.pop()
@@ -497,6 +869,15 @@ def sync_state():
         sets_b=restored_sets_b,
         current_set=restored_current_set,
         current_server=server,
+        server_player_id=restored_server_player_id,
+        server_position=restored_server_position,
+        service_streak=restored_service_streak,
+        rotation_count_a=restored_rotation_count_a,
+        rotation_count_b=restored_rotation_count_b,
+        last_exit_score_a=restored_last_exit_score_a,
+        last_exit_score_b=restored_last_exit_score_b,
+        service_state=service_state,
+        warning=service_state["warning"],
         status=restored_status,
         win_probability=calculate_win_probability(score_a, score_b, server),
         can_undo=can_undo,
@@ -532,7 +913,9 @@ def undo_score():
                 """
                 UPDATE matches
                 SET score_a = ?, score_b = ?, sets_a = ?, sets_b = ?, current_set = ?,
-                    current_server = ?, status = ?
+                    current_server = ?, status = ?, server_player_id = ?,
+                    server_position = ?, service_streak = ?, rotation_count_a = ?,
+                    rotation_count_b = ?, last_exit_score_a = ?, last_exit_score_b = ?
                 WHERE id = ?
                 """,
                 (
@@ -543,16 +926,37 @@ def undo_score():
                     state["current_set"],
                     state["current_server"],
                     state["status"],
+                    state["server_player_id"],
+                    state["server_position"],
+                    state["service_streak"],
+                    state["rotation_count_a"],
+                    state["rotation_count_b"],
+                    state["last_exit_score_a"],
+                    state["last_exit_score_b"],
                     match_id,
                 ),
             )
             connection.execute(
                 """
-                INSERT INTO score_events (match_id, team, event_type)
-                VALUES (?, ?, 'undo')
+                INSERT INTO score_events (
+                    match_id, team, event_type, server_player_id, service_round
+                )
+                VALUES (?, ?, 'undo', ?, ?)
                 """,
-                (match_id, state["current_server"]),
+                (
+                    match_id,
+                    state["current_server"],
+                    state["server_player_id"],
+                    (state["rotation_count_a"]
+                     if state["current_server"] == "A"
+                     else state["rotation_count_b"]) % 6 + 1,
+                ),
             )
+            updated_match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            service_state = build_service_state(connection, updated_match)
             connection.commit()
             undo_stack.pop()
             can_undo = bool(undo_stack)
@@ -571,6 +975,8 @@ def undo_score():
             state["score_b"],
             state["current_server"],
         ),
+        service_state=service_state,
+        warning=service_state["warning"],
         can_undo=can_undo,
     )
 
@@ -587,22 +993,46 @@ def reset_match():
         try:
             connection.execute("BEGIN IMMEDIATE")
             match = connection.execute(
-                "SELECT id FROM matches WHERE id = ?",
+                "SELECT * FROM matches WHERE id = ?",
                 (match_id,),
             ).fetchone()
             if match is None:
                 connection.rollback()
                 return jsonify(error="Match not found"), 404
+            initial_server = (
+                starting_server_for_side(connection, match_id, "A", 0)
+                if match["lineup_locked"]
+                else None
+            )
             connection.execute(
                 """
                 UPDATE matches
                 SET score_a = ?, score_b = ?, sets_a = ?, sets_b = ?,
-                    current_set = ?, timer_seconds = ?, current_server = ?, status = ?
+                    current_set = ?, timer_seconds = ?, current_server = ?, status = ?,
+                    server_player_id = ?, server_position = 1, service_streak = 0,
+                    rotation_count_a = 0, rotation_count_b = 0,
+                    last_exit_score_a = NULL, last_exit_score_b = NULL
                 WHERE id = ?
                 """,
-                (0, 0, 0, 0, 1, 0, "A", "setup", match_id),
+                (
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    "A",
+                    "setup",
+                    initial_server["player_id"] if initial_server else None,
+                    match_id,
+                ),
             )
             connection.execute("DELETE FROM score_events WHERE match_id = ?", (match_id,))
+            updated_match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            service_state = build_service_state(connection, updated_match)
             connection.commit()
             _score_undo_stacks.pop(match_id, None)
         except sqlite3.Error:
@@ -621,6 +1051,15 @@ def reset_match():
         current_set=1,
         timer_seconds=0,
         current_server="A",
+        server_player_id=initial_server["player_id"] if initial_server else None,
+        server_position=1,
+        service_streak=0,
+        rotation_count_a=0,
+        rotation_count_b=0,
+        last_exit_score_a=None,
+        last_exit_score_b=None,
+        service_state=service_state,
+        warning=service_state["warning"],
         status="setup",
         win_probability=calculate_win_probability(0, 0, "A"),
         can_undo=False,
@@ -851,7 +1290,14 @@ def rotation():
                 }
             )
         match = connection.execute(
-            "SELECT team_a_id, team_b_id FROM matches ORDER BY id LIMIT 1"
+            """
+            SELECT id, team_a_id, team_b_id
+            FROM matches
+            ORDER BY
+                CASE WHEN status IN ('setup', 'live') THEN 0 ELSE 1 END,
+                id DESC
+            LIMIT 1
+            """
         ).fetchone()
     finally:
         connection.close()
@@ -874,6 +1320,7 @@ def rotation():
         team_rosters=team_rosters,
         initial_team_a_id=initial_team_a_id,
         initial_team_b_id=initial_team_b_id,
+        match_id=match["id"] if match else None,
     )
 
 
@@ -1118,16 +1565,28 @@ def update_match_teams():
                 return jsonify(error="Match not found"), 404
 
             connection.execute(
+                "DELETE FROM match_lineups WHERE match_id = ?",
+                (match_id,),
+            )
+            connection.execute(
                 """
                 UPDATE matches
                 SET team_a_id = ?, team_b_id = ?, score_a = ?, score_b = ?,
                     sets_a = ?, sets_b = ?, current_set = ?, timer_seconds = ?,
-                    current_server = ?, status = ?
+                    current_server = ?, status = ?, server_player_id = NULL,
+                    server_position = 1, service_streak = 0,
+                    last_exit_score_a = NULL, last_exit_score_b = NULL,
+                    rotation_count_a = 0, rotation_count_b = 0, lineup_locked = 0
                 WHERE id = ?
                 """,
                 (team_a_id, team_b_id, 0, 0, 0, 0, 1, 0, "A", "setup", match_id),
             )
             connection.execute("DELETE FROM score_events WHERE match_id = ?", (match_id,))
+            updated_match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            service_state = build_service_state(connection, updated_match)
             connection.commit()
             _score_undo_stacks.pop(match_id, None)
         except sqlite3.Error:
@@ -1151,8 +1610,157 @@ def update_match_teams():
         timer_seconds=0,
         current_server="A",
         status="setup",
+        service_state=service_state,
         win_probability=calculate_win_probability(0, 0, "A"),
         can_undo=False,
+    )
+
+
+@app.route("/api/match/<int:match_id>/lock_lineup", methods=["POST"])
+def lock_match_lineup(match_id):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="A JSON object is required"), 400
+
+    team_a_id = payload.get("team_a_id")
+    team_b_id = payload.get("team_b_id")
+    lineups = payload.get("lineups")
+    if any(type(value) is not int or value < 1 for value in (team_a_id, team_b_id)):
+        return jsonify(error="Both team IDs must be positive integers"), 400
+    if team_a_id == team_b_id:
+        return jsonify(error="Choose two different teams"), 400
+    if not isinstance(lineups, dict):
+        return jsonify(error="Both six-player lineups are required"), 400
+
+    normalized_lineups = {}
+    for side in ("A", "B"):
+        player_ids = lineups.get(side)
+        if (
+            not isinstance(player_ids, list)
+            or len(player_ids) != 6
+            or any(type(player_id) is not int or player_id < 1 for player_id in player_ids)
+            or len(set(player_ids)) != 6
+        ):
+            return jsonify(error=f"Team {side} must have six different on-court players"), 400
+        normalized_lineups[side] = player_ids
+
+    with _score_undo_lock:
+        connection = get_db_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            if match is None:
+                connection.rollback()
+                return jsonify(error="Match not found"), 404
+            match_status = match["status"] or "setup"
+            match_is_unscored_setup = (
+                match_status == "setup"
+                and (match["score_a"] or 0) == 0
+                and (match["score_b"] or 0) == 0
+                and (match["sets_a"] or 0) == 0
+                and (match["sets_b"] or 0) == 0
+            )
+            if match_status != "finished" and not match_is_unscored_setup:
+                connection.rollback()
+                return jsonify(error="The starting lineup can only be locked before scoring begins"), 409
+
+            selected_teams = connection.execute(
+                "SELECT id, name FROM teams WHERE id IN (?, ?)",
+                (team_a_id, team_b_id),
+            ).fetchall()
+            teams_by_id = {row["id"]: row["name"] for row in selected_teams}
+            if len(teams_by_id) != 2:
+                connection.rollback()
+                return jsonify(error="One or both teams were not found"), 404
+
+            if match_status == "finished":
+                cursor = connection.execute(
+                    """
+                    INSERT INTO matches (
+                        team_a_id, team_b_id, score_a, score_b,
+                        sets_a, sets_b, current_set, status, current_server
+                    )
+                    VALUES (?, ?, 0, 0, 0, 0, 1, 'setup', 'A')
+                    """,
+                    (team_a_id, team_b_id),
+                )
+                match_id = cursor.lastrowid
+
+            player_placeholders = ", ".join("?" for _ in range(6))
+            players_by_side = {}
+            for side, team_id in (("A", team_a_id), ("B", team_b_id)):
+                rows = connection.execute(
+                    f"""
+                    SELECT id, is_libero
+                    FROM players
+                    WHERE team_id = ? AND id IN ({player_placeholders})
+                    """,
+                    (team_id, *normalized_lineups[side]),
+                ).fetchall()
+                if len(rows) != 6:
+                    connection.rollback()
+                    return jsonify(error=f"Every player in team {side}'s lineup must belong to that team"), 400
+                players_by_side[side] = {row["id"]: bool(row["is_libero"]) for row in rows}
+
+            connection.execute(
+                "DELETE FROM match_lineups WHERE match_id = ?",
+                (match_id,),
+            )
+            connection.executemany(
+                """
+                INSERT INTO match_lineups (
+                    match_id, team_side, position, player_id, is_libero
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        match_id,
+                        side,
+                        position,
+                        player_id,
+                        int(players_by_side[side][player_id]),
+                    )
+                    for side in ("A", "B")
+                    for position, player_id in enumerate(normalized_lineups[side], 1)
+                ],
+            )
+            connection.execute(
+                """
+                UPDATE matches
+                SET team_a_id = ?, team_b_id = ?, current_server = 'A',
+                    server_player_id = ?, server_position = 1, service_streak = 0,
+                    last_exit_score_a = NULL, last_exit_score_b = NULL,
+                    rotation_count_a = 0, rotation_count_b = 0, lineup_locked = 1
+                WHERE id = ?
+                """,
+                (team_a_id, team_b_id, normalized_lineups["A"][0], match_id),
+            )
+            updated_match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            service_state = build_service_state(connection, updated_match)
+            connection.commit()
+            _score_undo_stacks.pop(match_id, None)
+        except sqlite3.Error:
+            connection.rollback()
+            app.logger.exception("Failed to lock lineups for match %s", match_id)
+            return jsonify(error="Unable to lock the starting lineups"), 500
+        finally:
+            connection.close()
+
+    return jsonify(
+        match_id=match_id,
+        team_a_id=team_a_id,
+        team_b_id=team_b_id,
+        team_a_name=teams_by_id[team_a_id],
+        team_b_name=teams_by_id[team_b_id],
+        service_state=service_state,
+        scoreboard_url=url_for("scoreboard", match_id=match_id),
     )
 
 
@@ -1177,12 +1785,7 @@ def update_sets():
         try:
             connection.execute("BEGIN IMMEDIATE")
             match = connection.execute(
-                """
-                SELECT score_a, score_b, current_server, status,
-                       sets_a, sets_b, current_set
-                FROM matches
-                WHERE id = ?
-                """,
+                "SELECT * FROM matches WHERE id = ?",
                 (match_id,),
             ).fetchone()
             if match is None:

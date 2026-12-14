@@ -234,7 +234,24 @@ def initialize_database(database_path=DATABASE_PATH):
                 event_type TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 player_id INTEGER,
+                server_player_id INTEGER,
+                service_round INTEGER,
+                is_exit_score BOOLEAN NOT NULL DEFAULT 0,
                 FOREIGN KEY (match_id) REFERENCES matches(id),
+                FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE SET NULL,
+                FOREIGN KEY (server_player_id) REFERENCES players(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS match_lineups (
+                id INTEGER PRIMARY KEY,
+                match_id INTEGER NOT NULL,
+                team_side TEXT NOT NULL CHECK (team_side IN ('A', 'B')),
+                position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 6),
+                player_id INTEGER,
+                is_libero BOOLEAN NOT NULL DEFAULT 0,
+                UNIQUE (match_id, team_side, position),
+                UNIQUE (match_id, team_side, player_id),
+                FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
                 FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE SET NULL
             );
             """
@@ -291,6 +308,54 @@ def initialize_database(database_path=DATABASE_PATH):
         _ensure_column(
             connection,
             "matches",
+            "server_player_id",
+            "server_player_id INTEGER REFERENCES players(id) ON DELETE SET NULL",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "server_position",
+            "server_position INTEGER NOT NULL DEFAULT 1",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "service_streak",
+            "service_streak INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "last_exit_score_a",
+            "last_exit_score_a INTEGER",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "last_exit_score_b",
+            "last_exit_score_b INTEGER",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "rotation_count_a",
+            "rotation_count_a INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "rotation_count_b",
+            "rotation_count_b INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "lineup_locked",
+            "lineup_locked BOOLEAN NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "matches",
             "timer_seconds",
             "timer_seconds INTEGER DEFAULT 0",
         )
@@ -300,10 +365,34 @@ def initialize_database(database_path=DATABASE_PATH):
             "player_id",
             "player_id INTEGER REFERENCES players(id) ON DELETE SET NULL",
         )
+        _ensure_column(
+            connection,
+            "score_events",
+            "server_player_id",
+            "server_player_id INTEGER REFERENCES players(id) ON DELETE SET NULL",
+        )
+        _ensure_column(
+            connection,
+            "score_events",
+            "service_round",
+            "service_round INTEGER",
+        )
+        _ensure_column(
+            connection,
+            "score_events",
+            "is_exit_score",
+            "is_exit_score BOOLEAN NOT NULL DEFAULT 0",
+        )
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_score_events_player_event
             ON score_events (player_id, event_type)
+            """
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_match_lineups_match_side
+            ON match_lineups (match_id, team_side, position)
             """
         )
 

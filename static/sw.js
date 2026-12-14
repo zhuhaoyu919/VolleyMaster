@@ -4,8 +4,8 @@ const RESOURCE_CACHE = "volleymaster-resources-v1";
 const CURRENT_CACHES = new Set([SHELL_CACHE, PAGE_CACHE, RESOURCE_CACHE]);
 const APP_SHELL = [
   "/",
-  "/static/style.css?v=23",
-  "/static/script.js?v=23",
+  "/static/style.css?v=25",
+  "/static/script.js?v=25",
   "/static/manifest.json",
   "/static/icons/volleyball-192.png",
   "/static/icons/volleyball-512.png",

@@ -8,6 +8,7 @@
   data-scoreboard
   {% if match %}
   data-match-id="{{ match['id'] }}"
+  data-service-endpoint="{{ url_for('match_service_state', match_id=match['id']) }}"
   data-team-list-endpoint="{{ url_for('api_teams') }}"
   data-match-teams-endpoint="{{ url_for('update_match_teams') }}"
   data-sets-endpoint="{{ url_for('update_sets') }}"
@@ -18,6 +19,14 @@
   data-current-set="{{ match['current_set'] }}"
   data-timer-seconds="{{ match['timer_seconds'] }}"
   data-current-server="{{ match['current_server'] or 'A' }}"
+  data-server-player-id="{{ match['server_player_id'] or '' }}"
+  data-server-position="{{ match['server_position'] or 1 }}"
+  data-service-streak="{{ match['service_streak'] or 0 }}"
+  data-rotation-count-a="{{ match['rotation_count_a'] or 0 }}"
+  data-rotation-count-b="{{ match['rotation_count_b'] or 0 }}"
+  data-last-exit-score-a="{{ match['last_exit_score_a'] if match['last_exit_score_a'] is not none else '' }}"
+  data-last-exit-score-b="{{ match['last_exit_score_b'] if match['last_exit_score_b'] is not none else '' }}"
+  data-lineup-locked="{{ 'true' if match['lineup_locked'] else 'false' }}"
   data-match-status="{{ match['status'] or 'setup' }}"
   data-score-endpoint="{{ url_for('update_score') }}"
   data-sync-endpoint="{{ url_for('sync_state') }}"
@@ -37,6 +46,28 @@
       裁判提示：<kbd>A</kbd>键红队加分，<kbd>L</kbd>键蓝队加分，<kbd>空格</kbd>暂停计时
     </p>
   </div>
+
+  <section class="service-status-panel mb-4" aria-labelledby="service-status-title">
+    <div class="service-current-server" data-service-current-card>
+      <span class="service-round-icon" aria-hidden="true">🏐</span>
+      <div class="service-current-details">
+        <p class="eyebrow mb-1" id="service-status-title">当前发球人</p>
+        <strong class="service-player-name" data-service-player>等待阵容快照</strong>
+        <span class="service-team-name" data-service-team></span>
+      </div>
+    </div>
+    <div class="service-current-stats">
+      <div class="service-stat">
+        <span>发球轮次</span>
+        <strong data-service-round>第 1 轮</strong>
+      </div>
+      <div class="service-stat">
+        <span>本轮连续得分</span>
+        <strong data-service-streak>0</strong>
+      </div>
+    </div>
+    <p class="service-position-warning mb-0" data-service-warning role="status" aria-live="polite" hidden></p>
+  </section>
 
   <section class="win-probability-panel mb-4" aria-labelledby="win-probability-title">
     <div class="win-probability-heading">
@@ -62,7 +93,7 @@
 
   <div class="row g-4 align-items-stretch scoreboard-row" data-scoreboard-row>
     <div class="col-12 col-md-4" data-team-panel="A" data-team-name="{{ match['team_a_name'] }}">
-      <article class="card score-card score-card--red h-100 shadow-sm">
+      <article class="card score-card score-card--red h-100 shadow-sm" data-service-card="A">
         <div class="card-body text-center d-flex flex-column">
           <p class="team-label mb-2">RED TEAM · A</p>
           <label class="visually-hidden" for="scoreboard-team-a">Red team</label>
@@ -123,7 +154,7 @@
     </div>
 
     <div class="col-12 col-md-4" data-team-panel="B" data-team-name="{{ match['team_b_name'] }}">
-      <article class="card score-card score-card--blue h-100 shadow-sm">
+      <article class="card score-card score-card--blue h-100 shadow-sm" data-service-card="B">
         <div class="card-body text-center d-flex flex-column">
           <p class="team-label mb-2">BLUE TEAM · B</p>
           <label class="visually-hidden" for="scoreboard-team-b">Blue team</label>
@@ -143,6 +174,36 @@
       </article>
     </div>
   </div>
+
+  <section class="service-rounds-panel mt-4" aria-labelledby="service-rounds-title">
+    <div class="service-rounds-heading">
+      <div>
+        <p class="eyebrow mb-1">SERVICE ROUNDS</p>
+        <h2 class="h6 mb-0" id="service-rounds-title">发球轮次记录</h2>
+      </div>
+      <div class="service-exit-scores" aria-label="双方最近退出分数">
+        <span>A 退出分 <strong data-exit-score="A">—</strong></span>
+        <span>B 退出分 <strong data-exit-score="B">—</strong></span>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm service-rounds-table mb-0">
+        <thead>
+          <tr>
+            <th scope="col">队伍</th>
+            <th scope="col">轮次</th>
+            <th scope="col">当前位置</th>
+            <th scope="col">球员</th>
+            <th scope="col">连续得分</th>
+            <th scope="col">退出分</th>
+          </tr>
+        </thead>
+        <tbody data-service-round-rows>
+          <tr><td colspan="6" class="text-secondary">正在加载发球轮次…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
   <div class="scoreboard-actions mt-4" role="group" aria-label="比分操作">
     <button class="btn btn-outline-dark" type="button" data-undo-score disabled>撤销</button>

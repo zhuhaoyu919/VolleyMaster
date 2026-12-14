@@ -555,6 +555,7 @@ function initializeScoreboard(scoreboard) {
   const timerEndpoint = scoreboard.dataset.timerEndpoint;
   const resetEndpoint = scoreboard.dataset.resetEndpoint;
   const historyEndpoint = scoreboard.dataset.historyEndpoint;
+  const serviceEndpoint = scoreboard.dataset.serviceEndpoint;
   const teamListEndpoint = scoreboard.dataset.teamListEndpoint;
   const matchTeamsEndpoint = scoreboard.dataset.matchTeamsEndpoint;
   const setsEndpoint = scoreboard.dataset.setsEndpoint;
@@ -579,6 +580,13 @@ function initializeScoreboard(scoreboard) {
   const setTeamA = scoreboard.querySelector('[data-set-team="A"]');
   const setTeamB = scoreboard.querySelector('[data-set-team="B"]');
   const setDivider = scoreboard.querySelector("[data-set-divider]");
+  const servicePlayer = scoreboard.querySelector("[data-service-player]");
+  const serviceTeam = scoreboard.querySelector("[data-service-team]");
+  const serviceCurrentCard = scoreboard.querySelector("[data-service-current-card]");
+  const serviceRound = scoreboard.querySelector("[data-service-round]");
+  const serviceStreak = scoreboard.querySelector("[data-service-streak]");
+  const serviceWarning = scoreboard.querySelector("[data-service-warning]");
+  const serviceRoundRows = scoreboard.querySelector("[data-service-round-rows]");
   const historyPanel = scoreboard.querySelector("[data-score-history]");
   const historyStatus = scoreboard.querySelector("[data-score-history-status]");
   const historyTable = scoreboard.querySelector("[data-score-history-table]");
@@ -651,6 +659,17 @@ function initializeScoreboard(scoreboard) {
       sets_b: Number(scoreboard.dataset.setsB) || 0,
       current_set: Number(scoreboard.dataset.currentSet) || 1,
       server: scoreboard.dataset.currentServer || "A",
+      server_player_id: Number(scoreboard.dataset.serverPlayerId) || null,
+      server_position: Number(scoreboard.dataset.serverPosition) || 1,
+      service_streak: Number(scoreboard.dataset.serviceStreak) || 0,
+      rotation_count_a: Number(scoreboard.dataset.rotationCountA) || 0,
+      rotation_count_b: Number(scoreboard.dataset.rotationCountB) || 0,
+      last_exit_score_a: scoreboard.dataset.lastExitScoreA === ""
+        ? null
+        : Number(scoreboard.dataset.lastExitScoreA),
+      last_exit_score_b: scoreboard.dataset.lastExitScoreB === ""
+        ? null
+        : Number(scoreboard.dataset.lastExitScoreB),
       status: scoreboard.dataset.matchStatus || "setup",
     };
   }
@@ -666,6 +685,108 @@ function initializeScoreboard(scoreboard) {
     currentSetElement.textContent = `SET ${state.current_set}`;
     scoreboard.dataset.matchStatus = state.status;
     setCurrentServer(scoreboard, state.server || state.current_server || "A");
+    if (state.server_player_id !== undefined) {
+      scoreboard.dataset.serverPlayerId = state.server_player_id ?? "";
+    }
+    if (state.server_position !== undefined) {
+      scoreboard.dataset.serverPosition = state.server_position;
+    }
+    if (state.service_streak !== undefined) {
+      scoreboard.dataset.serviceStreak = state.service_streak;
+    }
+    if (state.rotation_count_a !== undefined) {
+      scoreboard.dataset.rotationCountA = state.rotation_count_a;
+    }
+    if (state.rotation_count_b !== undefined) {
+      scoreboard.dataset.rotationCountB = state.rotation_count_b;
+    }
+    if (state.last_exit_score_a !== undefined) {
+      scoreboard.dataset.lastExitScoreA = state.last_exit_score_a ?? "";
+    }
+    if (state.last_exit_score_b !== undefined) {
+      scoreboard.dataset.lastExitScoreB = state.last_exit_score_b ?? "";
+    }
+    if (state.service_state) {
+      renderServiceState(state.service_state, state.warning);
+    }
+  }
+
+  function renderServiceState(state, warningOverride) {
+    setCurrentServer(scoreboard, state.current_server || "A");
+    scoreboard.dataset.serverPlayerId = state.server_player_id ?? "";
+    scoreboard.dataset.serverPosition = state.server_position || 1;
+    scoreboard.dataset.serviceStreak = state.service_streak || 0;
+    scoreboard.dataset.lineupLocked = String(Boolean(state.lineup_locked));
+    scoreboard.dataset.rotationCountA = state.rotation_counts?.A || 0;
+    scoreboard.dataset.rotationCountB = state.rotation_counts?.B || 0;
+    scoreboard.dataset.lastExitScoreA = state.last_exit_scores?.A ?? "";
+    scoreboard.dataset.lastExitScoreB = state.last_exit_scores?.B ?? "";
+
+    const playerLabel = state.server_player_name
+      ? `#${state.server_player_number ?? "?"} ${state.server_player_name}`
+      : "首发阵容未锁定";
+    serviceCurrentCard.classList.toggle("service-current-server--active", Boolean(state.server_player_id));
+    servicePlayer.textContent = playerLabel;
+    serviceTeam.textContent = `${state.current_server} · ${state.serving_team_name || "发球方"}`;
+    serviceRound.textContent = `第 ${state.service_round || 1} 轮`;
+    serviceStreak.textContent = String(state.service_streak || 0);
+    scoreboard.querySelector('[data-exit-score="A"]').textContent = state.last_exit_scores?.A ?? "—";
+    scoreboard.querySelector('[data-exit-score="B"]').textContent = state.last_exit_scores?.B ?? "—";
+
+    const warning = warningOverride ?? state.warning;
+    serviceWarning.textContent = warning || "";
+    serviceWarning.hidden = !warning;
+
+    serviceRoundRows.replaceChildren();
+    if (!state.lineup_locked || !state.rounds?.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 6;
+      cell.className = "text-secondary";
+      cell.textContent = state.warning || "锁定双方首发阵容后显示轮次记录。";
+      row.append(cell);
+      serviceRoundRows.append(row);
+      return;
+    }
+
+    state.rounds.forEach((round) => {
+      const row = document.createElement("tr");
+      row.classList.toggle("service-round-row--serving", Boolean(round.is_current_server));
+      const values = [
+        `${round.team_side} · ${round.team_name || "Team"}`,
+        `第 ${round.service_round} 轮`,
+        round.current_position ? `${round.current_position} 号位` : "—",
+        round.player_id == null
+          ? "球员记录已移除"
+          : `#${round.player_number ?? "?"} ${round.player_name || "未命名球员"}`,
+        String(round.service_streak || 0),
+        round.exit_score ?? "—",
+      ];
+      values.forEach((value, index) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        if (index === 0) {
+          cell.className = round.team_side === "A" ? "service-side-a" : "service-side-b";
+        }
+        row.append(cell);
+      });
+      serviceRoundRows.append(row);
+    });
+  }
+
+  async function loadServiceState() {
+    try {
+      const response = await fetch(serviceEndpoint, { headers: { Accept: "application/json" } });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "无法加载发球轮次状态。");
+      }
+      renderServiceState(result);
+    } catch (error) {
+      serviceWarning.textContent = error.message;
+      serviceWarning.hidden = false;
+      console.error(error);
+    }
   }
 
   function setUndoAvailability(canUndo) {
@@ -736,6 +857,13 @@ function initializeScoreboard(scoreboard) {
         current_set: state.current_set,
         server: state.server,
         status: state.status,
+        server_player_id: state.server_player_id,
+        server_position: state.server_position,
+        service_streak: state.service_streak,
+        rotation_count_a: state.rotation_count_a,
+        rotation_count_b: state.rotation_count_b,
+        last_exit_score_a: state.last_exit_score_a,
+        last_exit_score_b: state.last_exit_score_b,
         event_type: eventType,
       }),
     });
@@ -953,7 +1081,6 @@ function initializeScoreboard(scoreboard) {
         ? currentScore + 1
         : Math.max(0, currentScore - 1);
       if (action === "increment") {
-        setCurrentServer(scoreboard, team.toUpperCase());
         scoreboard.dataset.matchStatus = "live";
       }
       clearScoreError();
@@ -993,6 +1120,15 @@ function initializeScoreboard(scoreboard) {
           score_a: result.score_a,
           score_b: result.score_b,
           server: result.current_server,
+          server_player_id: result.server_player_id,
+          server_position: result.server_position,
+          service_streak: result.service_streak,
+          rotation_count_a: result.rotation_count_a,
+          rotation_count_b: result.rotation_count_b,
+          last_exit_score_a: result.last_exit_score_a,
+          last_exit_score_b: result.last_exit_score_b,
+          service_state: result.service_state,
+          warning: result.warning,
           status: result.status,
         };
         if (action === "increment") {
@@ -1026,14 +1162,11 @@ function initializeScoreboard(scoreboard) {
             nextState.current_set += 1;
           }
           const synchronizedState = await persistScoreState(nextState, "set");
-          nextState.score_a = synchronizedState.score_a;
-          nextState.score_b = synchronizedState.score_b;
-          nextState.sets_a = synchronizedState.sets_a;
-          nextState.sets_b = synchronizedState.sets_b;
-          nextState.current_set = synchronizedState.current_set;
-          nextState.server = synchronizedState.current_server;
-          nextState.status = synchronizedState.status;
-          applyScoreState(nextState);
+          applyScoreState({
+            ...nextState,
+            ...synchronizedState,
+            server: synchronizedState.current_server,
+          });
           setUndoAvailability(synchronizedState.can_undo);
           updateWinProbability(synchronizedState.win_probability);
           window.alert(`${winnerName}队获胜本局`);
@@ -1132,15 +1265,7 @@ function initializeScoreboard(scoreboard) {
         throw new Error(result.error || "Unable to reset the match.");
       }
 
-      applyScoreState({
-        score_a: result.score_a,
-        score_b: result.score_b,
-        sets_a: result.sets_a,
-        sets_b: result.sets_b,
-        current_set: result.current_set,
-        server: result.current_server,
-        status: result.status,
-      });
+      applyScoreState(result);
       setUndoAvailability(result.can_undo);
       updateWinProbability(result.win_probability);
       await matchTimer.reset({ beepAtZero: true });
@@ -1193,12 +1318,16 @@ function initializeScoreboard(scoreboard) {
   });
 
   updateControls();
+  void loadServiceState();
 }
 
 function setCurrentServer(scoreboard, currentServer) {
   scoreboard.dataset.currentServer = currentServer;
   scoreboard.querySelectorAll("[data-server-indicator]").forEach((indicator) => {
     indicator.hidden = indicator.dataset.serverIndicator !== currentServer;
+  });
+  scoreboard.querySelectorAll("[data-service-card]").forEach((card) => {
+    card.classList.toggle("score-card--serving", card.dataset.serviceCard === currentServer);
   });
 }
 
@@ -1427,6 +1556,8 @@ async function initializePlayerStats(statsPage) {
 
 function initializeRotation(rotation) {
   const rosterData = rotation.querySelector("#rotation-rosters");
+  const enterMatchButton = rotation.querySelector("[data-enter-match]");
+  const matchEntryStatus = rotation.querySelector("[data-match-entry-status]");
   const teams = JSON.parse(rosterData?.textContent || "[]");
   const teamsById = new Map(teams.map((team) => [Number(team.id), team]));
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1842,6 +1973,59 @@ function initializeRotation(rotation) {
     const lineupWarning = getLineupWarning(state.missingRoles);
     if (lineupWarning) {
       state.status.textContent = lineupWarning;
+    }
+  });
+
+  enterMatchButton?.addEventListener("click", async () => {
+    if (enterMatchButton.disabled) {
+      return;
+    }
+
+    const lineups = {};
+    for (const state of sides) {
+      const selectedTeamId = Number(state.teamPicker.value);
+      const playerIds = state.activePlayers.map((player) => Number(player?.id));
+      if (!state.team || selectedTeamId !== Number(state.team.id)) {
+        matchEntryStatus.textContent = `请先导入${state.side === "a" ? "红队" : "蓝队"}当前选择的队伍。`;
+        return;
+      }
+      if (state.substitutionInProgress) {
+        matchEntryStatus.textContent = "请等待换人保存完成后再进入比赛。";
+        return;
+      }
+      if (playerIds.length !== 6 || playerIds.some((playerId) => !Number.isInteger(playerId) || playerId < 1)) {
+        matchEntryStatus.textContent = `请为${state.side === "a" ? "红队" : "蓝队"}的六个位置安排场上球员。`;
+        return;
+      }
+      if (new Set(playerIds).size !== 6) {
+        matchEntryStatus.textContent = `请检查${state.side === "a" ? "红队" : "蓝队"}阵容，六个位置不能重复球员。`;
+        return;
+      }
+      lineups[state.side.toUpperCase()] = playerIds;
+    }
+
+    enterMatchButton.disabled = true;
+    matchEntryStatus.textContent = "正在锁定双方首发阵容…";
+    try {
+      const response = await fetch(rotation.dataset.lockLineupEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          team_a_id: Number(sides.find((state) => state.side === "a").team.id),
+          team_b_id: Number(sides.find((state) => state.side === "b").team.id),
+          lineups,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "无法锁定首发阵容。");
+      }
+      window.location.assign(result.scoreboard_url);
+    } catch (error) {
+      matchEntryStatus.textContent = error.message;
+      console.error(error);
+    } finally {
+      enterMatchButton.disabled = false;
     }
   });
 }
