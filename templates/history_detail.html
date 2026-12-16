@@ -1,0 +1,160 @@
+{% extends "layout.html" %}
+
+{% block title %}Match #{{ match['match_id'] }} history | VolleyMaster{% endblock %}
+
+{% block page_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+<script src="{{ url_for('static', filename='history.js', v='1') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<section class="page-panel history-page history-detail-page" aria-labelledby="history-detail-title">
+  <header class="history-heading history-detail-heading">
+    <div>
+      <a class="btn btn-outline-secondary btn-sm mb-3" href="{{ url_for('history') }}">Back to history</a>
+      <p class="eyebrow mb-1">MATCH #{{ match['match_id'] }}</p>
+      <h1 class="h2 fw-bold mb-1" id="history-detail-title">{{ match['team_a_name'] }} <span class="history-versus">vs</span> {{ match['team_b_name'] }}</h1>
+      <p class="history-description mb-0">{{ match['created_at'] or 'Creation time unavailable' }}</p>
+    </div>
+    <a class="btn btn-primary" href="{{ url_for('history_export', match_id=match['match_id']) }}">Export CSV</a>
+  </header>
+
+  <section class="history-card history-score-overview" aria-label="Match score">
+    <div class="history-score-team history-score-team--red">
+      <span class="history-team-name">{{ match['team_a_name'] }}</span>
+      <strong>{{ match['score_a'] }}</strong>
+      <small>{{ match['sets_a'] }} sets</small>
+    </div>
+    <div class="history-score-center">
+      <span>Set {{ match['current_set'] }}</span>
+      <span class="history-status history-status--{{ match['status']|lower }}">{{ match['status']|replace('_', ' ')|title }}</span>
+    </div>
+    <div class="history-score-team history-score-team--blue">
+      <span class="history-team-name">{{ match['team_b_name'] }}</span>
+      <strong>{{ match['score_b'] }}</strong>
+      <small>{{ match['sets_b'] }} sets</small>
+    </div>
+  </section>
+
+  <section class="history-card" aria-labelledby="history-trend-title">
+    <div class="history-section-heading">
+      <div>
+        <p class="eyebrow mb-1">SCORE PROGRESSION</p>
+        <h2 class="h4 mb-0" id="history-trend-title">Point trend</h2>
+      </div>
+      <p class="history-chart-status mb-0" data-history-chart-status role="status" aria-live="polite">Loading trend…</p>
+    </div>
+    <div class="history-chart-frame mt-3">
+      <canvas
+        data-match-trend
+        data-trend-endpoint="{{ url_for('match_trend', match_id=match['match_id']) }}"
+        data-team-a-name="{{ match['team_a_name'] }}"
+        data-team-b-name="{{ match['team_b_name'] }}"
+        role="img"
+        aria-label="Cumulative score trend for {{ match['team_a_name'] }} and {{ match['team_b_name'] }}"
+      ></canvas>
+    </div>
+  </section>
+
+  <section class="history-card" aria-labelledby="history-lineup-title">
+    <div class="history-section-heading">
+      <div>
+        <p class="eyebrow mb-1">LINEUP SNAPSHOT</p>
+        <h2 class="h4 mb-0" id="history-lineup-title">Starting lineups</h2>
+      </div>
+    </div>
+    {% if lineups['A'] or lineups['B'] %}
+    <div class="history-lineups-grid mt-3">
+      {% for side, team_name, team_class in [('A', match['team_a_name'], 'red'), ('B', match['team_b_name'], 'blue')] %}
+      <article class="history-lineup-card history-lineup-card--{{ team_class }}">
+        <h3 class="h6 mb-3">{{ team_name }}</h3>
+        {% if lineups[side] %}
+        <ol class="history-lineup-list">
+          {% for player in lineups[side] %}
+          <li>
+            <span class="history-lineup-position">{{ player['position'] }}</span>
+            <span class="history-lineup-player">
+              {% if player['player_name'] %}
+              {% if player['player_number'] is not none %}#{{ player['player_number'] }} {% endif %}{{ player['player_name'] }}
+              {% else %}Player unavailable{% endif %}
+              {% if player['is_libero'] %}<small>Libero</small>{% endif %}
+            </span>
+          </li>
+          {% endfor %}
+        </ol>
+        {% else %}
+        <p class="history-muted mb-0">No lineup snapshot was saved for this team.</p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="history-muted mt-3 mb-0">No starting lineup snapshot was saved for this match.</p>
+    {% endif %}
+  </section>
+
+  <section class="history-card" aria-labelledby="history-libero-title">
+    <div class="history-section-heading">
+      <div>
+        <p class="eyebrow mb-1">SUBSTITUTION RECORD</p>
+        <h2 class="h4 mb-0" id="history-libero-title">Libero changes</h2>
+      </div>
+    </div>
+    {% if libero_events %}
+    <div class="table-responsive history-table-wrap mt-3">
+      <table class="table table-hover align-middle history-table mb-0">
+        <thead>
+          <tr><th scope="col">Time</th><th scope="col">Team</th><th scope="col">Change</th><th scope="col">Set</th><th scope="col">Rally</th></tr>
+        </thead>
+        <tbody>
+          {% for event in libero_events %}
+          <tr>
+            <td>{{ event['created_at'] }}</td>
+            <td>{{ event['team_name'] }}</td>
+            <td>{{ event['action_label'] }}: {% if event['libero_number'] is not none %}#{{ event['libero_number'] }} {% endif %}{{ event['libero_name'] or 'Unknown libero' }}<span class="history-muted">{% if event['action'] == 'in' %} for {% else %} in place of {% endif %}{% if event['replaced_number'] is not none %}#{{ event['replaced_number'] }} {% endif %}{{ event['replaced_name'] or 'unknown player' }}</span></td>
+            <td>{{ event['set_number'] }}</td>
+            <td>{{ event['rally_number'] }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="history-muted mt-3 mb-0">No libero changes were recorded for this match.</p>
+    {% endif %}
+  </section>
+
+  <section class="history-card" aria-labelledby="history-events-title">
+    <div class="history-section-heading">
+      <div>
+        <p class="eyebrow mb-1">PLAY BY PLAY</p>
+        <h2 class="h4 mb-0" id="history-events-title">Scoring events <span class="history-count">{{ score_events|length }}</span></h2>
+      </div>
+    </div>
+    {% if score_events %}
+    <div class="table-responsive history-table-wrap mt-3">
+      <table class="table table-hover align-middle history-table history-events-table mb-0">
+        <thead>
+          <tr><th scope="col">Time</th><th scope="col">Team</th><th scope="col">Event</th><th scope="col">Player</th><th scope="col">Server</th><th scope="col">Round</th><th scope="col">Exit score</th></tr>
+        </thead>
+        <tbody>
+          {% for event in score_events %}
+          <tr>
+            <td>{{ event['created_at'] }}</td>
+            <td><span class="history-event-team history-event-team--{{ event['team']|lower if event['team'] in ['A', 'B'] else 'other' }}">{{ event['team_name'] }}</span></td>
+            <td><span>{{ event['event_label'] }}</span><small class="history-event-code">{{ event['event_type'] or 'recorded event' }}</small></td>
+            <td>{% if event['player_name'] %}{% if event['player_number'] is not none %}#{{ event['player_number'] }} {% endif %}{{ event['player_name'] }}{% else %}—{% endif %}</td>
+            <td>{% if event['server_name'] %}{% if event['server_number'] is not none %}#{{ event['server_number'] }} {% endif %}{{ event['server_name'] }}{% else %}—{% endif %}</td>
+            <td>{% if event['service_round'] %}{{ event['service_round'] }}{% else %}—{% endif %}</td>
+            <td>{% if event['is_exit_score'] %}<span class="history-exit-mark">Yes</span>{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="history-muted mt-3 mb-0">No scoring events were recorded for this match.</p>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}

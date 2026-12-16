@@ -111,6 +111,29 @@
     <p class="rotation-status" data-side-status="b" role="status" aria-live="polite"></p>
   </div>
 
+  <section class="libero-control-panel rotation-libero-panel" aria-labelledby="rotation-libero-title">
+    <div class="libero-control-heading">
+      <div>
+        <p class="eyebrow mb-1">LIBERO CONTROL</p>
+        <h2 class="h6 mb-0" id="rotation-libero-title">自由人控制表</h2>
+      </div>
+      <span class="libero-set-count">锁定首发前</span>
+    </div>
+    <p class="libero-warning mb-3" data-rotation-libero-warning role="status" aria-live="polite" hidden></p>
+    <div class="libero-team-grid">
+      <section class="libero-team-card libero-team-card--a" aria-label="红队自由人">
+        <div class="libero-team-heading"><strong>RED · A</strong><span data-rotation-libero-count="a">本局替换 0 次</span></div>
+        <div class="libero-team-current" data-rotation-libero-status="a">导入队伍后显示自由人状态</div>
+        <div class="libero-roster-list" data-rotation-libero-roster="a"></div>
+      </section>
+      <section class="libero-team-card libero-team-card--b" aria-label="蓝队自由人">
+        <div class="libero-team-heading"><strong>BLUE · B</strong><span data-rotation-libero-count="b">本局替换 0 次</span></div>
+        <div class="libero-team-current" data-rotation-libero-status="b">导入队伍后显示自由人状态</div>
+        <div class="libero-roster-list" data-rotation-libero-roster="b"></div>
+      </section>
+    </div>
+  </section>
+
   <div class="rotation-entry-action">
     <button class="btn btn-success btn-lg" type="button" data-enter-match {% if not match_id %}disabled{% endif %}>
       锁定首发并进入比赛

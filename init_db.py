@@ -224,7 +224,8 @@ def initialize_database(database_path=DATABASE_PATH):
                 team_a_id INTEGER,
                 team_b_id INTEGER,
                 score_a INTEGER DEFAULT 0,
-                score_b INTEGER DEFAULT 0
+                score_b INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
             CREATE TABLE IF NOT EXISTS score_events (
@@ -253,6 +254,21 @@ def initialize_database(database_path=DATABASE_PATH):
                 UNIQUE (match_id, team_side, player_id),
                 FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
                 FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS libero_events (
+                id INTEGER PRIMARY KEY,
+                match_id INTEGER NOT NULL,
+                team_side TEXT NOT NULL CHECK (team_side IN ('A', 'B')),
+                set_number INTEGER NOT NULL,
+                libero_id INTEGER,
+                replaced_player_id INTEGER,
+                action TEXT NOT NULL CHECK (action IN ('in', 'out')),
+                rally_number INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE,
+                FOREIGN KEY (libero_id) REFERENCES players(id) ON DELETE SET NULL,
+                FOREIGN KEY (replaced_player_id) REFERENCES players(id) ON DELETE SET NULL
             );
             """
         )
@@ -356,8 +372,20 @@ def initialize_database(database_path=DATABASE_PATH):
         _ensure_column(
             connection,
             "matches",
+            "rally_count",
+            "rally_count INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "matches",
             "timer_seconds",
             "timer_seconds INTEGER DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "created_at",
+            "created_at TIMESTAMP",
         )
         _ensure_column(
             connection,
@@ -390,9 +418,52 @@ def initialize_database(database_path=DATABASE_PATH):
             """
         )
         connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_score_events_match_id ON score_events(match_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_libero_events_match_id ON libero_events(match_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_match_lineups_match_id ON match_lineups(match_id)"
+        )
+        connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_match_lineups_match_side
             ON match_lineups (match_id, team_side, position)
+            """
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_libero_events_match_team_set
+            ON libero_events (match_id, team_side, set_number, id)
+            """
+        )
+
+        connection.execute(
+            """
+            UPDATE matches
+            SET created_at = COALESCE(
+                (
+                    SELECT MIN(score_events.created_at)
+                    FROM score_events
+                    WHERE score_events.match_id = matches.id
+                ),
+                CURRENT_TIMESTAMP
+            )
+            WHERE created_at IS NULL
+            """
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_matches_created_at
+            AFTER INSERT ON matches
+            FOR EACH ROW
+            WHEN NEW.created_at IS NULL
+            BEGIN
+                UPDATE matches
+                SET created_at = CURRENT_TIMESTAMP
+                WHERE id = NEW.id;
+            END
             """
         )
 

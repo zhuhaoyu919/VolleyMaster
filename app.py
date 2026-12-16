@@ -1,3 +1,5 @@
+import csv
+import io
 import os
 import sqlite3
 from collections import defaultdict, deque
@@ -7,10 +9,11 @@ from threading import RLock
 
 from flask import (
     Flask,
+    Response,
     abort,
     flash,
-    redirect,
     jsonify,
+    redirect,
     render_template,
     request,
     send_from_directory,
@@ -77,6 +80,7 @@ def snapshot_match_state(match):
         "rotation_count_b": match["rotation_count_b"] or 0,
         "last_exit_score_a": match["last_exit_score_a"],
         "last_exit_score_b": match["last_exit_score_b"],
+        "rally_count": match["rally_count"] or 0,
         "sets_a": match["sets_a"] or 0,
         "sets_b": match["sets_b"] or 0,
         "current_set": match["current_set"] or 1,
@@ -89,9 +93,109 @@ def service_round_for_side(match, side):
     return rotation_count % 6 + 1
 
 
-def starting_server_for_side(connection, match_id, side, rotation_count=0):
+def current_position_for_starting_slot(starting_position, rotation_count):
+    return (starting_position - 1 - rotation_count) % 6 + 1
+
+
+def is_libero_player(player):
+    position = str(player["position"] or "").casefold()
+    return (
+        bool(player["is_libero"])
+        or "libero" in position
+        or "自由人" in position
+    )
+
+
+def get_match_lineups(connection, match_id):
+    rows = connection.execute(
+        """
+        SELECT
+            match_lineups.team_side,
+            match_lineups.position AS starting_position,
+            match_lineups.player_id,
+            players.name,
+            players.number,
+            COALESCE(match_lineups.is_libero, players.is_libero, 0) AS is_libero
+        FROM match_lineups
+        LEFT JOIN players ON players.id = match_lineups.player_id
+        WHERE match_lineups.match_id = ?
+        ORDER BY match_lineups.team_side, match_lineups.position
+        """,
+        (match_id,),
+    ).fetchall()
+    lineups = {"A": {}, "B": {}}
+    for row in rows:
+        lineups[row["team_side"]][row["starting_position"]] = row
+    return lineups
+
+
+def get_active_libero_replacements(connection, match, side):
+    rows = connection.execute(
+        """
+        SELECT id, libero_id, replaced_player_id, action, rally_number
+        FROM libero_events
+        WHERE match_id = ? AND team_side = ? AND set_number = ?
+        ORDER BY id
+        """,
+        (match["id"], side, match["current_set"] or 1),
+    ).fetchall()
+    active_replacements = {}
+    for row in rows:
+        replaced_player_id = row["replaced_player_id"]
+        if replaced_player_id is None or row["libero_id"] is None:
+            continue
+        if row["action"] == "in":
+            active_replacements[replaced_player_id] = row
+        else:
+            active_replacements.pop(replaced_player_id, None)
+    return active_replacements
+
+
+def current_player_for_starting_slot(connection, match, side, starting_position):
+    row = connection.execute(
+        """
+        SELECT match_lineups.player_id, players.is_libero
+        FROM match_lineups
+        LEFT JOIN players ON players.id = match_lineups.player_id
+        WHERE match_lineups.match_id = ?
+          AND match_lineups.team_side = ?
+          AND match_lineups.position = ?
+        """,
+        (match["id"], side, starting_position),
+    ).fetchone()
+    if row is None or row["player_id"] is None:
+        return None
+
+    replacement = connection.execute(
+        """
+        SELECT libero_events.libero_id, libero_events.action
+        FROM libero_events
+        WHERE libero_events.match_id = ?
+          AND libero_events.team_side = ?
+          AND libero_events.set_number = ?
+          AND libero_events.replaced_player_id = ?
+        ORDER BY libero_events.id DESC
+        LIMIT 1
+        """,
+        (
+            match["id"],
+            side,
+            match["current_set"] or 1,
+            row["player_id"],
+        ),
+    ).fetchone()
+    if (
+        replacement is not None
+        and replacement["action"] == "in"
+        and replacement["libero_id"] is not None
+    ):
+        return replacement["libero_id"]
+    return row["player_id"]
+
+
+def starting_server_for_side(connection, match_id, side, rotation_count=0, set_number=1):
     starting_position = rotation_count % 6 + 1
-    return connection.execute(
+    player = connection.execute(
         """
         SELECT match_lineups.player_id
         FROM match_lineups
@@ -101,6 +205,181 @@ def starting_server_for_side(connection, match_id, side, rotation_count=0):
         """,
         (match_id, side, starting_position),
     ).fetchone()
+    if player is None:
+        return None
+    replacement = connection.execute(
+        """
+        SELECT libero_id, action
+        FROM libero_events
+        WHERE match_id = ? AND team_side = ? AND set_number = ?
+          AND replaced_player_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (match_id, side, set_number, player["player_id"]),
+    ).fetchone()
+    if (
+        replacement is not None
+        and replacement["action"] == "in"
+        and replacement["libero_id"] is not None
+    ):
+        return {"player_id": replacement["libero_id"]}
+    return player
+
+
+def build_libero_state(connection, match, team_names=None):
+    current_set = match["current_set"] or 1
+    rotation_counts = {
+        "A": match["rotation_count_a"] or 0,
+        "B": match["rotation_count_b"] or 0,
+    }
+    team_ids = {"A": match["team_a_id"], "B": match["team_b_id"]}
+    if team_names is None:
+        team_names = {
+            row["id"]: row["name"]
+            for row in connection.execute(
+                "SELECT id, name FROM teams WHERE id IN (?, ?)",
+                (team_ids["A"], team_ids["B"]),
+            ).fetchall()
+        }
+
+    lineups = get_match_lineups(connection, match["id"])
+    roster_rows = connection.execute(
+        """
+        SELECT id, team_id, name, number, position, is_libero
+        FROM players
+        WHERE team_id IN (?, ?)
+        ORDER BY team_id, number, id
+        """,
+        (team_ids["A"], team_ids["B"]),
+    ).fetchall()
+    players_by_id = {row["id"]: row for row in roster_rows}
+    events = connection.execute(
+        """
+        SELECT id, team_side, libero_id, replaced_player_id, action, rally_number
+        FROM libero_events
+        WHERE match_id = ? AND set_number = ?
+        ORDER BY id
+        """,
+        (match["id"], current_set),
+    ).fetchall()
+    events_by_side = {"A": [], "B": []}
+    for event in events:
+        events_by_side[event["team_side"]].append(event)
+
+    team_states = {}
+    for side in ("A", "B"):
+        active_replacements = {}
+        for event in events_by_side[side]:
+            replaced_player_id = event["replaced_player_id"]
+            if replaced_player_id is None or event["libero_id"] is None:
+                continue
+            if event["action"] == "in":
+                active_replacements[replaced_player_id] = event
+            else:
+                active_replacements.pop(replaced_player_id, None)
+
+        current_lineup = []
+        for starting_position, starter in lineups[side].items():
+            replacement = active_replacements.get(starter["player_id"])
+            current_player_id = (
+                replacement["libero_id"]
+                if replacement is not None
+                else starter["player_id"]
+            )
+            current_player = players_by_id.get(current_player_id)
+            current_lineup.append(
+                {
+                    "starting_position": starting_position,
+                    "current_position": current_position_for_starting_slot(
+                        starting_position,
+                        rotation_counts[side],
+                    ),
+                    "player_id": current_player_id,
+                    "name": current_player["name"] if current_player is not None else None,
+                    "number": current_player["number"] if current_player is not None else None,
+                    "is_libero": (
+                        bool(starter["is_libero"])
+                        if replacement is None
+                        else is_libero_player(current_player)
+                    ) if current_player is not None else False,
+                    "replaced_player_id": starter["player_id"] if replacement is not None else None,
+                    "replaced_player_name": starter["name"] if replacement is not None else None,
+                    "replaced_player_number": starter["number"] if replacement is not None else None,
+                }
+            )
+
+        liberos = [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "number": row["number"],
+                "is_on_court": False,
+                "current_position": None,
+                "replaced_player_id": None,
+                "replaced_player_name": None,
+                "replaced_player_number": None,
+            }
+            for row in roster_rows
+            if row["team_id"] == team_ids[side]
+            and is_libero_player(row)
+        ]
+        liberos_by_id = {libero["id"]: libero for libero in liberos}
+        front_row_libero_positions = []
+        serving_libero = False
+        for player in current_lineup:
+            if not player["is_libero"]:
+                continue
+            libero = liberos_by_id.get(player["player_id"])
+            if libero is None:
+                continue
+            libero["is_on_court"] = True
+            libero["current_position"] = player["current_position"]
+            libero["replaced_player_id"] = player["replaced_player_id"]
+            libero["replaced_player_name"] = player["replaced_player_name"]
+            libero["replaced_player_number"] = player["replaced_player_number"]
+            if player["current_position"] in {2, 3, 4}:
+                front_row_libero_positions.append(player["current_position"])
+            if (
+                side == (match["current_server"] or "A")
+                and player["current_position"] == 1
+            ):
+                serving_libero = True
+
+        replacement_count = sum(
+            event["action"] == "in"
+            for event in events_by_side[side]
+        )
+        legal = not front_row_libero_positions and not serving_libero
+        warning = None
+        if serving_libero:
+            warning = "自由人不能发球，请换下自由人或确认轮转"
+        elif front_row_libero_positions:
+            positions = "、".join(str(position) for position in front_row_libero_positions)
+            warning = f"自由人不能在前排（{positions} 号位），请确认轮转"
+
+        team_states[side] = {
+            "team_side": side,
+            "team_name": team_names.get(team_ids[side]),
+            "liberos": liberos,
+            "on_court": next((libero for libero in liberos if libero["is_on_court"]), None),
+            "current_lineup": current_lineup,
+            "replacements_this_set": replacement_count,
+            "replacement_count": replacement_count,
+            "is_legal": legal,
+            "warning": warning,
+        }
+
+    return {
+        "match_id": match["id"],
+        "set_number": current_set,
+        "rally_count": match["rally_count"] or 0,
+        "teams": team_states,
+        "warning": next(
+            (team_states[side]["warning"] for side in ("A", "B") if team_states[side]["warning"]),
+            None,
+        ),
+    }
 
 
 def build_service_state(connection, match):
@@ -122,36 +401,25 @@ def build_service_state(connection, match):
             team_ids,
         ).fetchall()
     }
-    lineup_rows = connection.execute(
-        """
-        SELECT
-            match_lineups.team_side,
-            match_lineups.position AS starting_position,
-            match_lineups.player_id,
-            match_lineups.is_libero,
-            players.name,
-            players.number
-        FROM match_lineups
-        LEFT JOIN players ON players.id = match_lineups.player_id
-        WHERE match_lineups.match_id = ?
-        ORDER BY match_lineups.team_side, match_lineups.position
-        """,
-        (match["id"],),
-    ).fetchall()
-    lineups = {"A": {}, "B": {}}
-    for row in lineup_rows:
-        lineups[row["team_side"]][row["starting_position"]] = row
-
-    server_player = None
+    lineups = get_match_lineups(connection, match["id"])
+    libero_state = build_libero_state(connection, match, team_names)
     server_player_id = match["server_player_id"]
+    lineup_locked = bool(match["lineup_locked"])
+    server_player = None
     if server_player_id is not None:
         server_player = connection.execute(
-            "SELECT id, team_id, name, number FROM players WHERE id = ?",
+            "SELECT id, team_id, name, number, is_libero FROM players WHERE id = ?",
             (server_player_id,),
         ).fetchone()
 
     warnings = []
-    lineup_locked = bool(match["lineup_locked"])
+    serving_team_state = libero_state["teams"][current_server]
+    libero_server_warning = bool(
+        serving_team_state["on_court"]
+        and serving_team_state["on_court"]["current_position"] == 1
+    )
+    if libero_state["warning"]:
+        warnings.append(libero_state["warning"])
     if not lineup_locked:
         warnings.append("未锁定首发阵容，发球人和位置核对不可用。")
     elif any(len(lineups[side]) != 6 for side in ("A", "B")):
@@ -160,15 +428,29 @@ def build_service_state(connection, match):
         expected_server = lineups[current_server].get(service_round)
         if expected_server is None or expected_server["player_id"] is None:
             warnings.append("当前轮次的 1 号位球员缺失，请核对首发阵容。")
-        elif server_player_id != expected_server["player_id"]:
-            expected_number = expected_server["number"]
-            expected_name = expected_server["name"] or "未命名球员"
+        elif server_player_id != current_player_for_starting_slot(
+            connection,
+            match,
+            current_server,
+            service_round,
+        ):
+            expected_player = connection.execute(
+                "SELECT name, number FROM players WHERE id = ?",
+                (current_player_for_starting_slot(
+                    connection,
+                    match,
+                    current_server,
+                    service_round,
+                ),),
+            ).fetchone()
+            expected_number = expected_player["number"] if expected_player else None
+            expected_name = expected_player["name"] if expected_player else "未命名球员"
             number_label = f"#{expected_number}" if expected_number is not None else "球员"
             warnings.append(
                 f"当前发球人应为 {number_label} {expected_name}，请确认是否已轮转。"
             )
 
-        if match["server_position"] != 1 or match["server_position"] not in {1, 5, 6}:
+        if match["server_position"] != 1:
             warnings.append("当前发球位置应为后排 1 号位，请核对轮转站位。")
 
         front_row_positions = {2, 3, 4}
@@ -185,13 +467,13 @@ def build_service_state(connection, match):
 
     rounds = []
     for side in ("A", "B"):
+        players_by_starting_position = {
+            player["starting_position"]: player
+            for player in libero_state["teams"][side]["current_lineup"]
+        }
         for starting_position in range(1, 7):
-            player = lineups[side].get(starting_position)
-            current_position = (
-                (starting_position - 1 - rotation_counts[side]) % 6 + 1
-                if player is not None
-                else None
-            )
+            player = players_by_starting_position.get(starting_position)
+            current_position = player["current_position"] if player is not None else None
             rounds.append(
                 {
                     "team_side": side,
@@ -202,6 +484,8 @@ def build_service_state(connection, match):
                     "player_name": player["name"] if player is not None else None,
                     "player_number": player["number"] if player is not None else None,
                     "is_libero": bool(player["is_libero"]) if player is not None else False,
+                    "replaced_player_id": player["replaced_player_id"] if player is not None else None,
+                    "replaced_player_name": player["replaced_player_name"] if player is not None else None,
                     "service_streak": (
                         match["service_streak"] or 0
                         if side == current_server and player is not None
@@ -226,12 +510,16 @@ def build_service_state(connection, match):
         "server_player_id": server_player_id,
         "server_player_name": server_player["name"] if server_player is not None else None,
         "server_player_number": server_player["number"] if server_player is not None else None,
+        "server_is_libero": bool(server_player["is_libero"]) if server_player is not None else False,
         "server_position": match["server_position"] or 1,
         "service_round": service_round,
         "service_streak": match["service_streak"] or 0,
         "last_exit_scores": exit_scores,
         "rotation_counts": rotation_counts,
         "lineup_locked": lineup_locked,
+        "libero_server_warning": libero_server_warning,
+        "libero_warning": libero_state["warning"],
+        "libero_state": libero_state,
         "warning": warnings[0] if warnings else None,
         "warnings": warnings,
         "rounds": rounds if lineup_locked else [],
@@ -407,6 +695,196 @@ def match_service_state(match_id):
         connection.close()
 
 
+@app.route("/api/match/<int:match_id>/libero_swap", methods=["POST"])
+def match_libero_swap(match_id):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="A JSON object is required"), 400
+
+    team_side = payload.get("team_side")
+    action = payload.get("action")
+    libero_id = payload.get("libero_id")
+    replaced_player_id = payload.get("replaced_player_id")
+    if not isinstance(team_side, str) or team_side not in {"A", "B"}:
+        return jsonify(error="team_side must be 'A' or 'B'"), 400
+    if not isinstance(action, str) or action not in {"in", "out"}:
+        return jsonify(error="action must be 'in' or 'out'"), 400
+    if any(
+        type(value) is not int or value < 1
+        for value in (libero_id, replaced_player_id)
+    ):
+        return jsonify(error="libero_id and replaced_player_id must be positive integers"), 400
+
+    with _score_undo_lock:
+        connection = get_db_connection()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            if match is None:
+                connection.rollback()
+                return jsonify(error="Match not found"), 404
+            if not match["lineup_locked"]:
+                connection.rollback()
+                return jsonify(error="Lock both starting lineups before recording libero replacements"), 409
+            if (match["status"] or "setup") not in {"setup", "live"}:
+                connection.rollback()
+                return jsonify(error="This match is not accepting libero replacements"), 409
+
+            team_id = match["team_a_id"] if team_side == "A" else match["team_b_id"]
+            players = connection.execute(
+                """
+                SELECT id, team_id, name, number, position, is_libero
+                FROM players
+                WHERE id IN (?, ?)
+                """,
+                (libero_id, replaced_player_id),
+            ).fetchall()
+            players_by_id = {player["id"]: player for player in players}
+            libero = players_by_id.get(libero_id)
+            replaced_player = players_by_id.get(replaced_player_id)
+            if (
+                libero is None
+                or libero["team_id"] != team_id
+                or not (
+                    bool(libero["is_libero"])
+                    or "libero" in str(libero["position"] or "").casefold()
+                )
+            ):
+                connection.rollback()
+                return jsonify(error="The selected libero does not belong to this team"), 400
+            if (
+                replaced_player is None
+                or replaced_player["team_id"] != team_id
+                or bool(replaced_player["is_libero"])
+                or "libero" in str(replaced_player["position"] or "").casefold()
+            ):
+                connection.rollback()
+                return jsonify(error="Choose a regular back-row player to replace"), 400
+
+            lineups = get_match_lineups(connection, match_id)
+            starting_position = next(
+                (
+                    position
+                    for position, player in lineups[team_side].items()
+                    if player["player_id"] == replaced_player_id
+                ),
+                None,
+            )
+            if starting_position is None:
+                connection.rollback()
+                return jsonify(error="The replaced player is not in this match lineup"), 400
+            current_position = current_position_for_starting_slot(
+                starting_position,
+                match[f"rotation_count_{team_side.lower()}"] or 0,
+            )
+            if action == "in" and current_position not in {1, 5, 6}:
+                connection.rollback()
+                return jsonify(
+                    error="自由人只能替换后排球员（1、5、6号位）",
+                    warning="自由人只能替换后排球员（1、5、6号位）",
+                ), 400
+
+            active_replacements = get_active_libero_replacements(
+                connection,
+                match,
+                team_side,
+            )
+            if action == "in":
+                if replaced_player_id in active_replacements:
+                    connection.rollback()
+                    return jsonify(error="This player is already replaced by a libero"), 409
+                if any(
+                    replacement["libero_id"] == libero_id
+                    for replacement in active_replacements.values()
+                ):
+                    connection.rollback()
+                    return jsonify(error="This libero is already on court"), 409
+                if active_replacements:
+                    connection.rollback()
+                    return jsonify(error="Only one libero may be on court for a team"), 409
+            else:
+                active_replacement = active_replacements.get(replaced_player_id)
+                if active_replacement is None or active_replacement["libero_id"] != libero_id:
+                    connection.rollback()
+                    return jsonify(error="Only the replaced player may replace this libero"), 409
+
+            previous_event = connection.execute(
+                """
+                SELECT rally_number
+                FROM libero_events
+                WHERE match_id = ? AND team_side = ? AND set_number = ?
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (match_id, team_side, match["current_set"] or 1),
+            ).fetchone()
+            if (
+                previous_event is not None
+                and (match["rally_count"] or 0) <= previous_event["rally_number"]
+            ):
+                connection.rollback()
+                return jsonify(error="两次自由人替换之间须完成至少一个比赛回合"), 409
+
+            connection.execute(
+                """
+                INSERT INTO libero_events (
+                    match_id, team_side, set_number, libero_id,
+                    replaced_player_id, action, rally_number
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    match_id,
+                    team_side,
+                    match["current_set"] or 1,
+                    libero_id,
+                    replaced_player_id,
+                    action,
+                    match["rally_count"] or 0,
+                ),
+            )
+
+            if team_side == (match["current_server"] or "A"):
+                next_server = starting_server_for_side(
+                    connection,
+                    match_id,
+                    team_side,
+                    match[f"rotation_count_{team_side.lower()}"] or 0,
+                    match["current_set"] or 1,
+                )
+                connection.execute(
+                    "UPDATE matches SET server_player_id = ? WHERE id = ?",
+                    (next_server["player_id"] if next_server else None, match_id),
+                )
+
+            updated_match = connection.execute(
+                "SELECT * FROM matches WHERE id = ?",
+                (match_id,),
+            ).fetchone()
+            service_state = build_service_state(connection, updated_match)
+            libero_state = build_libero_state(connection, updated_match)
+            connection.commit()
+        except sqlite3.Error:
+            connection.rollback()
+            app.logger.exception("Failed to record libero replacement for match %s", match_id)
+            return jsonify(error="Unable to record the libero replacement"), 500
+        finally:
+            connection.close()
+
+    return jsonify(
+        match_id=match_id,
+        team_side=team_side,
+        action=action,
+        current_position=current_position,
+        libero_state=libero_state,
+        service_state=service_state,
+        warning=libero_state["teams"][team_side]["warning"] or service_state["warning"],
+    )
+
+
 @app.route("/api/update_score", methods=["POST"])
 def update_score():
     payload = request.get_json(silent=True)
@@ -471,6 +949,7 @@ def update_score():
                        server_player_id, server_position, service_streak,
                        last_exit_score_a, last_exit_score_b,
                        rotation_count_a, rotation_count_b, lineup_locked,
+                       rally_count,
                        id
                 FROM matches
                 WHERE id = ?
@@ -508,6 +987,7 @@ def update_score():
             server_player_id = previous_state["server_player_id"]
             server_position = previous_state["server_position"]
             service_streak = previous_state["service_streak"]
+            rally_count = previous_state["rally_count"]
             rotation_count_a = previous_state["rotation_count_a"]
             rotation_count_b = previous_state["rotation_count_b"]
             last_exit_score_a = previous_state["last_exit_score_a"]
@@ -521,6 +1001,7 @@ def update_score():
             tech_timeout = False
 
             if action == "increment":
+                rally_count += 1
                 scoring_side = team.upper()
                 if team == "a":
                     score_a += 1
@@ -543,6 +1024,7 @@ def update_score():
                         match_id,
                         scoring_side,
                         next_rotation_count,
+                        previous_state["current_set"],
                     )
                     server_player_id = next_server["player_id"] if next_server else None
                     server_position = 1
@@ -566,7 +1048,7 @@ def update_score():
                 SET score_a = ?, score_b = ?, current_server = ?, status = ?,
                     server_player_id = ?, server_position = ?, service_streak = ?,
                     rotation_count_a = ?, rotation_count_b = ?,
-                    last_exit_score_a = ?, last_exit_score_b = ?
+                    last_exit_score_a = ?, last_exit_score_b = ?, rally_count = ?
                 WHERE id = ?
                 """,
                 (
@@ -581,6 +1063,7 @@ def update_score():
                     rotation_count_b,
                     last_exit_score_a,
                     last_exit_score_b,
+                    rally_count,
                     match_id,
                 ),
             )
@@ -608,6 +1091,8 @@ def update_score():
                 (match_id,),
             ).fetchone()
             service_state = build_service_state(connection, updated_match)
+            libero_state = build_libero_state(connection, updated_match)
+            position_warning = service_state["warning"]
             connection.commit()
             if (score_a, score_b) != (previous_state["score_a"], previous_state["score_b"]):
                 _score_undo_stacks[match_id].append(previous_state)
@@ -631,7 +1116,9 @@ def update_score():
         rotation_count_b=rotation_count_b,
         last_exit_score_a=last_exit_score_a,
         last_exit_score_b=last_exit_score_b,
+        rally_count=rally_count,
         service_state=service_state,
+        libero_state=libero_state,
         warning=position_warning,
         status=status,
         tech_timeout=tech_timeout,
@@ -698,9 +1185,12 @@ def sync_state():
             return jsonify(error="rotation counts must be integers from 0 to 5"), 400
     last_exit_score_a = payload.get("last_exit_score_a")
     last_exit_score_b = payload.get("last_exit_score_b")
+    rally_count = payload.get("rally_count")
     for exit_score in (last_exit_score_a, last_exit_score_b):
         if exit_score is not None and (type(exit_score) is not int or exit_score < 0):
             return jsonify(error="exit scores must be non-negative integers or null"), 400
+    if rally_count is not None and (type(rally_count) is not int or rally_count < 0):
+        return jsonify(error="rally_count must be a non-negative integer"), 400
     if not isinstance(event_type, str) or event_type not in {"rollback", "set"}:
         return jsonify(error="event_type must be 'rollback' or 'set'"), 400
 
@@ -765,6 +1255,16 @@ def sync_state():
                 if "last_exit_score_b" not in payload
                 else last_exit_score_b
             )
+            restored_rally_count = (
+                match["rally_count"] or 0
+                if rally_count is None
+                else rally_count
+            )
+            if event_type in {"rollback", "set"}:
+                restored_rally_count = max(
+                    match["rally_count"] or 0,
+                    restored_rally_count,
+                )
             if event_type == "set":
                 restored_server_position = 1
                 restored_service_streak = 0
@@ -777,6 +1277,7 @@ def sync_state():
                     match_id,
                     server,
                     0,
+                    restored_current_set,
                 ) if match["lineup_locked"] else None
                 restored_server_player_id = (
                     next_set_server["player_id"] if next_set_server else None
@@ -792,6 +1293,7 @@ def sync_state():
                 "rotation_count_b": restored_rotation_count_b,
                 "last_exit_score_a": restored_last_exit_score_a,
                 "last_exit_score_b": restored_last_exit_score_b,
+                "rally_count": restored_rally_count,
                 "sets_a": restored_sets_a,
                 "sets_b": restored_sets_b,
                 "current_set": restored_current_set,
@@ -799,7 +1301,11 @@ def sync_state():
             }
             undo_stack = _score_undo_stacks.get(match_id)
             if event_type == "rollback":
-                if not undo_stack or undo_stack[-1] != restored_state:
+                if not undo_stack or any(
+                    restored_state[key] != undo_stack[-1][key]
+                    for key in restored_state
+                    if key != "rally_count"
+                ):
                     connection.rollback()
                     return jsonify(error="The score state can no longer be rolled back"), 409
 
@@ -809,7 +1315,8 @@ def sync_state():
                 SET score_a = ?, score_b = ?, sets_a = ?, sets_b = ?, current_set = ?,
                     current_server = ?, status = ?, server_player_id = ?,
                     server_position = ?, service_streak = ?, rotation_count_a = ?,
-                    rotation_count_b = ?, last_exit_score_a = ?, last_exit_score_b = ?
+                    rotation_count_b = ?, last_exit_score_a = ?, last_exit_score_b = ?,
+                    rally_count = ?
                 WHERE id = ?
                 """,
                 (
@@ -827,6 +1334,7 @@ def sync_state():
                     restored_rotation_count_b,
                     restored_last_exit_score_a,
                     restored_last_exit_score_b,
+                    restored_rally_count,
                     match_id,
                 ),
             )
@@ -850,6 +1358,7 @@ def sync_state():
                 (match_id,),
             ).fetchone()
             service_state = build_service_state(connection, updated_match)
+            libero_state = build_libero_state(connection, updated_match)
             connection.commit()
             if event_type == "rollback":
                 undo_stack.pop()
@@ -876,7 +1385,9 @@ def sync_state():
         rotation_count_b=restored_rotation_count_b,
         last_exit_score_a=restored_last_exit_score_a,
         last_exit_score_b=restored_last_exit_score_b,
+        rally_count=restored_rally_count,
         service_state=service_state,
+        libero_state=libero_state,
         warning=service_state["warning"],
         status=restored_status,
         win_probability=calculate_win_probability(score_a, score_b, server),
@@ -896,7 +1407,7 @@ def undo_score():
         try:
             connection.execute("BEGIN IMMEDIATE")
             match = connection.execute(
-                "SELECT id FROM matches WHERE id = ?",
+                "SELECT id, rally_count FROM matches WHERE id = ?",
                 (match_id,),
             ).fetchone()
             if match is None:
@@ -909,13 +1420,15 @@ def undo_score():
                 return jsonify(error="There is no score state to undo"), 409
 
             state = undo_stack[-1]
+            rally_count = match["rally_count"] or 0
             connection.execute(
                 """
                 UPDATE matches
                 SET score_a = ?, score_b = ?, sets_a = ?, sets_b = ?, current_set = ?,
                     current_server = ?, status = ?, server_player_id = ?,
                     server_position = ?, service_streak = ?, rotation_count_a = ?,
-                    rotation_count_b = ?, last_exit_score_a = ?, last_exit_score_b = ?
+                    rotation_count_b = ?, last_exit_score_a = ?, last_exit_score_b = ?,
+                    rally_count = ?
                 WHERE id = ?
                 """,
                 (
@@ -933,6 +1446,7 @@ def undo_score():
                     state["rotation_count_b"],
                     state["last_exit_score_a"],
                     state["last_exit_score_b"],
+                    rally_count,
                     match_id,
                 ),
             )
@@ -957,9 +1471,11 @@ def undo_score():
                 (match_id,),
             ).fetchone()
             service_state = build_service_state(connection, updated_match)
+            libero_state = build_libero_state(connection, updated_match)
             connection.commit()
             undo_stack.pop()
             can_undo = bool(undo_stack)
+            state = {**state, "rally_count": rally_count}
         except sqlite3.Error:
             connection.rollback()
             app.logger.exception("Failed to undo score for match %s", match_id)
@@ -976,6 +1492,7 @@ def undo_score():
             state["current_server"],
         ),
         service_state=service_state,
+        libero_state=libero_state,
         warning=service_state["warning"],
         can_undo=can_undo,
     )
@@ -999,8 +1516,12 @@ def reset_match():
             if match is None:
                 connection.rollback()
                 return jsonify(error="Match not found"), 404
+            connection.execute(
+                "DELETE FROM libero_events WHERE match_id = ?",
+                (match_id,),
+            )
             initial_server = (
-                starting_server_for_side(connection, match_id, "A", 0)
+                starting_server_for_side(connection, match_id, "A", 0, 1)
                 if match["lineup_locked"]
                 else None
             )
@@ -1011,7 +1532,8 @@ def reset_match():
                     current_set = ?, timer_seconds = ?, current_server = ?, status = ?,
                     server_player_id = ?, server_position = 1, service_streak = 0,
                     rotation_count_a = 0, rotation_count_b = 0,
-                    last_exit_score_a = NULL, last_exit_score_b = NULL
+                    last_exit_score_a = NULL, last_exit_score_b = NULL,
+                    rally_count = 0
                 WHERE id = ?
                 """,
                 (
@@ -1098,7 +1620,11 @@ def score_events(match_id):
             WHERE score_events.match_id = ?
             ORDER BY score_events.id DESC
             """,
-            (match["team_a_id"], match["team_b_id"], match_id),
+            (
+                match["team_a_id"],
+                match["team_b_id"],
+                match_id,
+            ),
         ).fetchall()
     finally:
         connection.close()
@@ -1124,6 +1650,306 @@ def score_events(match_id):
             }
             for row in rows
         ],
+    )
+
+
+HISTORY_EVENT_LABELS = {
+    "score": "Point scored",
+    "spike_score": "Spike score",
+    "serve_score": "Serve score",
+    "block_score": "Block score",
+    "defense_save": "Defensive play",
+    "error": "Opponent error",
+    "undo": "Point undone",
+    "set": "Set completed",
+    "rollback": "Score restored",
+}
+
+
+def fetch_match_history(match_id):
+    connection = get_db_connection()
+    try:
+        match = connection.execute(
+            """
+            SELECT
+                matches.id AS match_id,
+                matches.team_a_id,
+                matches.team_b_id,
+                matches.created_at,
+                COALESCE(matches.score_a, 0) AS score_a,
+                COALESCE(matches.score_b, 0) AS score_b,
+                COALESCE(matches.sets_a, 0) AS sets_a,
+                COALESCE(matches.sets_b, 0) AS sets_b,
+                COALESCE(matches.current_set, 1) AS current_set,
+                COALESCE(matches.status, 'setup') AS status,
+                COALESCE(team_a.name, 'Team A') AS team_a_name,
+                COALESCE(team_b.name, 'Team B') AS team_b_name
+            FROM matches
+            LEFT JOIN teams AS team_a ON team_a.id = matches.team_a_id
+            LEFT JOIN teams AS team_b ON team_b.id = matches.team_b_id
+            WHERE matches.id = ?
+            """,
+            (match_id,),
+        ).fetchone()
+        if match is None:
+            return None, [], [], []
+
+        score_rows = connection.execute(
+            """
+            SELECT
+                score_events.id,
+                score_events.created_at,
+                score_events.team,
+                score_events.event_type,
+                CASE score_events.team
+                    WHEN 'A' THEN COALESCE(team_a.name, 'Team A')
+                    WHEN 'B' THEN COALESCE(team_b.name, 'Team B')
+                    ELSE COALESCE(score_events.team, 'Unknown team')
+                END AS team_name,
+                player.name AS player_name,
+                player.number AS player_number,
+                server.name AS server_name,
+                server.number AS server_number,
+                score_events.service_round,
+                COALESCE(score_events.is_exit_score, 0) AS is_exit_score
+            FROM score_events
+            LEFT JOIN teams AS team_a ON team_a.id = ?
+            LEFT JOIN teams AS team_b ON team_b.id = ?
+            LEFT JOIN players AS player ON player.id = score_events.player_id
+            LEFT JOIN players AS server ON server.id = score_events.server_player_id
+            WHERE score_events.match_id = ?
+            ORDER BY score_events.created_at ASC, score_events.id ASC
+            """,
+            (
+                match["team_a_id"],
+                match["team_b_id"],
+                match_id,
+            ),
+        ).fetchall()
+
+        libero_rows = connection.execute(
+            """
+            SELECT
+                libero_events.created_at,
+                libero_events.team_side,
+                CASE libero_events.team_side
+                    WHEN 'A' THEN COALESCE(team_a.name, 'Team A')
+                    WHEN 'B' THEN COALESCE(team_b.name, 'Team B')
+                END AS team_name,
+                libero_events.set_number,
+                libero_events.action,
+                libero_events.rally_number,
+                libero.name AS libero_name,
+                libero.number AS libero_number,
+                replaced.name AS replaced_name,
+                replaced.number AS replaced_number
+            FROM libero_events
+            LEFT JOIN teams AS team_a ON team_a.id = ?
+            LEFT JOIN teams AS team_b ON team_b.id = ?
+            LEFT JOIN players AS libero ON libero.id = libero_events.libero_id
+            LEFT JOIN players AS replaced ON replaced.id = libero_events.replaced_player_id
+            WHERE libero_events.match_id = ?
+            ORDER BY libero_events.created_at ASC, libero_events.id ASC
+            """,
+            (match["team_a_id"], match["team_b_id"], match_id),
+        ).fetchall()
+
+        lineup_rows = connection.execute(
+            """
+            SELECT
+                match_lineups.team_side,
+                match_lineups.position,
+                COALESCE(match_lineups.is_libero, 0) AS is_libero,
+                players.name AS player_name,
+                players.number AS player_number
+            FROM match_lineups
+            LEFT JOIN players ON players.id = match_lineups.player_id
+            WHERE match_lineups.match_id = ?
+            ORDER BY CASE match_lineups.team_side WHEN 'A' THEN 0 ELSE 1 END,
+                     match_lineups.position
+            """,
+            (match_id,),
+        ).fetchall()
+    finally:
+        connection.close()
+
+    score_events = []
+    for row in score_rows:
+        event = dict(row)
+        event["event_label"] = HISTORY_EVENT_LABELS.get(
+            event["event_type"], event["event_type"] or "Recorded event"
+        )
+        score_events.append(event)
+
+    libero_events = []
+    for row in libero_rows:
+        event = dict(row)
+        event["action_label"] = "Libero entered" if event["action"] == "in" else "Libero exited"
+        libero_events.append(event)
+
+    lineups = {"A": [], "B": []}
+    for row in lineup_rows:
+        lineups[row["team_side"]].append(dict(row))
+
+    return dict(match), score_events, libero_events, lineups
+
+
+@app.route("/history")
+def history():
+    page_size = 20
+    requested_page = request.args.get("page", default=1, type=int) or 1
+    page = max(1, requested_page)
+
+    connection = get_db_connection()
+    try:
+        total_count = connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
+        total_pages = max(1, (total_count + page_size - 1) // page_size)
+        page = min(page, total_pages)
+        offset = (page - 1) * page_size
+        matches = connection.execute(
+            """
+            SELECT
+                matches.id AS match_id,
+                COALESCE(team_a.name, 'Team A') AS team_a_name,
+                COALESCE(team_b.name, 'Team B') AS team_b_name,
+                COALESCE(matches.sets_a, 0) AS sets_a,
+                COALESCE(matches.sets_b, 0) AS sets_b,
+                COALESCE(matches.score_a, 0) AS score_a,
+                COALESCE(matches.score_b, 0) AS score_b,
+                COALESCE(matches.status, 'setup') AS status,
+                COUNT(score_events.id) AS event_count,
+                matches.created_at
+            FROM matches
+            LEFT JOIN teams AS team_a ON team_a.id = matches.team_a_id
+            LEFT JOIN teams AS team_b ON team_b.id = matches.team_b_id
+            LEFT JOIN score_events ON score_events.match_id = matches.id
+            GROUP BY matches.id
+            ORDER BY matches.created_at DESC, matches.id DESC
+            LIMIT ? OFFSET ?
+            """,
+            (page_size, offset),
+        ).fetchall()
+    finally:
+        connection.close()
+
+    return render_template(
+        "history.html",
+        matches=matches,
+        page=page,
+        total_count=total_count,
+        total_pages=total_pages,
+    )
+
+
+@app.route("/history/<int:match_id>")
+def history_detail(match_id):
+    match, score_events, libero_events, lineups = fetch_match_history(match_id)
+    if match is None:
+        abort(404)
+    return render_template(
+        "history_detail.html",
+        match=match,
+        score_events=score_events,
+        libero_events=libero_events,
+        lineups=lineups,
+    )
+
+
+@app.route("/api/match/<int:match_id>/trend")
+def match_trend(match_id):
+    connection = get_db_connection()
+    try:
+        match = connection.execute(
+            "SELECT id FROM matches WHERE id = ?",
+            (match_id,),
+        ).fetchone()
+        if match is None:
+            return jsonify(error="Match not found"), 404
+        rows = connection.execute(
+            """
+            SELECT team, event_type
+            FROM score_events
+            WHERE match_id = ?
+            ORDER BY created_at, id
+            """,
+            (match_id,),
+        ).fetchall()
+    finally:
+        connection.close()
+
+    labels = ["Start"]
+    team_a = [0]
+    team_b = [0]
+    score_a = 0
+    score_b = 0
+    for index, row in enumerate(rows, start=1):
+        event_type = row["event_type"]
+        side = row["team"]
+        if event_type == "set":
+            score_a = 0
+            score_b = 0
+            labels.append(f"Set break {index}")
+        elif event_type in {"undo", "rollback"}:
+            if side == "A":
+                score_a = max(0, score_a - 1)
+            elif side == "B":
+                score_b = max(0, score_b - 1)
+            labels.append(f"Rally {index}")
+        elif side == "A":
+            score_a += 1
+            labels.append(f"Rally {index}")
+        elif side == "B":
+            score_b += 1
+            labels.append(f"Rally {index}")
+        else:
+            continue
+        team_a.append(score_a)
+        team_b.append(score_b)
+
+    return jsonify(labels=labels, team_a=team_a, team_b=team_b)
+
+
+@app.route("/history/<int:match_id>/export")
+def history_export(match_id):
+    match, score_events, _libero_events, _lineups = fetch_match_history(match_id)
+    if match is None:
+        abort(404)
+
+    output = io.StringIO(newline="")
+    output.write("\ufeff")
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "Time",
+            "Team",
+            "Event",
+            "Player number",
+            "Player",
+            "Server number",
+            "Server",
+            "Service round",
+            "Exit score",
+        ]
+    )
+    for event in score_events:
+        writer.writerow(
+            [
+                event["created_at"],
+                event["team_name"],
+                event["event_label"],
+                event["player_number"],
+                event["player_name"],
+                event["server_number"],
+                event["server_name"],
+                event["service_round"],
+                "Yes" if event["is_exit_score"] else "No",
+            ]
+        )
+
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=match-{match_id}-events.csv"},
     )
 
 
@@ -1569,6 +2395,10 @@ def update_match_teams():
                 (match_id,),
             )
             connection.execute(
+                "DELETE FROM libero_events WHERE match_id = ?",
+                (match_id,),
+            )
+            connection.execute(
                 """
                 UPDATE matches
                 SET team_a_id = ?, team_b_id = ?, score_a = ?, score_b = ?,
@@ -1576,7 +2406,8 @@ def update_match_teams():
                     current_server = ?, status = ?, server_player_id = NULL,
                     server_position = 1, service_streak = 0,
                     last_exit_score_a = NULL, last_exit_score_b = NULL,
-                    rotation_count_a = 0, rotation_count_b = 0, lineup_locked = 0
+                    rotation_count_a = 0, rotation_count_b = 0,
+                    rally_count = 0, lineup_locked = 0
                 WHERE id = ?
                 """,
                 (team_a_id, team_b_id, 0, 0, 0, 0, 1, 0, "A", "setup", match_id),
@@ -1625,12 +2456,15 @@ def lock_match_lineup(match_id):
     team_a_id = payload.get("team_a_id")
     team_b_id = payload.get("team_b_id")
     lineups = payload.get("lineups")
+    libero_swaps = payload.get("libero_swaps", [])
     if any(type(value) is not int or value < 1 for value in (team_a_id, team_b_id)):
         return jsonify(error="Both team IDs must be positive integers"), 400
     if team_a_id == team_b_id:
         return jsonify(error="Choose two different teams"), 400
     if not isinstance(lineups, dict):
         return jsonify(error="Both six-player lineups are required"), 400
+    if not isinstance(libero_swaps, list):
+        return jsonify(error="libero_swaps must be a list"), 400
 
     normalized_lineups = {}
     for side in ("A", "B"):
@@ -1643,6 +2477,28 @@ def lock_match_lineup(match_id):
         ):
             return jsonify(error=f"Team {side} must have six different on-court players"), 400
         normalized_lineups[side] = player_ids
+
+    normalized_libero_swaps = {"A": [], "B": []}
+    for libero_swap in libero_swaps:
+        if not isinstance(libero_swap, dict):
+            return jsonify(error="Each libero swap must be an object"), 400
+        side = libero_swap.get("team_side")
+        libero_id = libero_swap.get("libero_id")
+        replaced_player_id = libero_swap.get("replaced_player_id")
+        if side not in {"A", "B"}:
+            return jsonify(error="Each libero swap needs team_side 'A' or 'B'"), 400
+        if any(
+            type(value) is not int or value < 1
+            for value in (libero_id, replaced_player_id)
+        ):
+            return jsonify(error="Each libero swap needs positive player IDs"), 400
+        if len(normalized_libero_swaps[side]) >= 1:
+            return jsonify(error="Only one libero may be on court for a team"), 400
+        if replaced_player_id not in normalized_lineups[side]:
+            return jsonify(error="The replaced player must occupy one of the six lineup slots"), 400
+        normalized_libero_swaps[side].append(
+            {"libero_id": libero_id, "replaced_player_id": replaced_player_id}
+        )
 
     with _score_undo_lock:
         connection = get_db_connection()
@@ -1662,6 +2518,9 @@ def lock_match_lineup(match_id):
                 and (match["score_b"] or 0) == 0
                 and (match["sets_a"] or 0) == 0
                 and (match["sets_b"] or 0) == 0
+            )
+            match_set_number = (
+                1 if match_status == "finished" else (match["current_set"] or 1)
             )
             if match_status != "finished" and not match_is_unscored_setup:
                 connection.rollback()
@@ -1689,22 +2548,56 @@ def lock_match_lineup(match_id):
                 )
                 match_id = cursor.lastrowid
 
-            player_placeholders = ", ".join("?" for _ in range(6))
             players_by_side = {}
             for side, team_id in (("A", team_a_id), ("B", team_b_id)):
+                player_ids = normalized_lineups[side] + [
+                    swap["libero_id"] for swap in normalized_libero_swaps[side]
+                ]
+                side_placeholders = ", ".join("?" for _ in player_ids)
                 rows = connection.execute(
                     f"""
-                    SELECT id, is_libero
+                    SELECT id, is_libero, position
                     FROM players
-                    WHERE team_id = ? AND id IN ({player_placeholders})
+                    WHERE team_id = ? AND id IN ({side_placeholders})
                     """,
-                    (team_id, *normalized_lineups[side]),
+                    (team_id, *player_ids),
                 ).fetchall()
-                if len(rows) != 6:
+                if len(rows) != len(player_ids):
                     connection.rollback()
                     return jsonify(error=f"Every player in team {side}'s lineup must belong to that team"), 400
-                players_by_side[side] = {row["id"]: bool(row["is_libero"]) for row in rows}
+                players_by_side[side] = {
+                    row["id"]: {
+                        "is_libero": is_libero_player(row),
+                        "position": row["position"],
+                    }
+                    for row in rows
+                }
+                if any(
+                    players_by_side[side][player_id]["is_libero"]
+                    for player_id in normalized_lineups[side]
+                ):
+                    connection.rollback()
+                    return jsonify(error=f"Team {side}'s six starting players cannot include a libero"), 400
+                for swap in normalized_libero_swaps[side]:
+                    if not players_by_side[side][swap["libero_id"]]["is_libero"]:
+                        connection.rollback()
+                        return jsonify(error=f"The selected team {side} player is not marked as a libero"), 400
+                    if players_by_side[side][swap["replaced_player_id"]]["is_libero"]:
+                        connection.rollback()
+                        return jsonify(error="A libero cannot replace another libero"), 400
+                    replaced_position = (
+                        normalized_lineups[side].index(swap["replaced_player_id"]) + 1
+                    )
+                    if replaced_position not in {1, 5, 6}:
+                        connection.rollback()
+                        return jsonify(
+                            error="A starting libero may replace only a back-row player",
+                        ), 400
 
+            connection.execute(
+                "DELETE FROM libero_events WHERE match_id = ?",
+                (match_id,),
+            )
             connection.execute(
                 "DELETE FROM match_lineups WHERE match_id = ?",
                 (match_id,),
@@ -1722,11 +2615,38 @@ def lock_match_lineup(match_id):
                         side,
                         position,
                         player_id,
-                        int(players_by_side[side][player_id]),
+                        int(players_by_side[side][player_id]["is_libero"]),
                     )
                     for side in ("A", "B")
                     for position, player_id in enumerate(normalized_lineups[side], 1)
                 ],
+            )
+            connection.executemany(
+                """
+                INSERT INTO libero_events (
+                    match_id, team_side, set_number, libero_id,
+                    replaced_player_id, action, rally_number
+                )
+                VALUES (?, ?, ?, ?, ?, 'in', 0)
+                """,
+                [
+                    (
+                        match_id,
+                        side,
+                        match_set_number,
+                        swap["libero_id"],
+                        swap["replaced_player_id"],
+                    )
+                    for side in ("A", "B")
+                    for swap in normalized_libero_swaps[side]
+                ],
+            )
+            initial_server = starting_server_for_side(
+                connection,
+                match_id,
+                "A",
+                0,
+                match_set_number,
             )
             connection.execute(
                 """
@@ -1734,10 +2654,16 @@ def lock_match_lineup(match_id):
                 SET team_a_id = ?, team_b_id = ?, current_server = 'A',
                     server_player_id = ?, server_position = 1, service_streak = 0,
                     last_exit_score_a = NULL, last_exit_score_b = NULL,
-                    rotation_count_a = 0, rotation_count_b = 0, lineup_locked = 1
+                    rotation_count_a = 0, rotation_count_b = 0,
+                    rally_count = 0, lineup_locked = 1
                 WHERE id = ?
                 """,
-                (team_a_id, team_b_id, normalized_lineups["A"][0], match_id),
+                (
+                    team_a_id,
+                    team_b_id,
+                    initial_server["player_id"] if initial_server else None,
+                    match_id,
+                ),
             )
             updated_match = connection.execute(
                 "SELECT * FROM matches WHERE id = ?",

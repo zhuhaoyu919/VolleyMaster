@@ -9,6 +9,7 @@
   {% if match %}
   data-match-id="{{ match['id'] }}"
   data-service-endpoint="{{ url_for('match_service_state', match_id=match['id']) }}"
+  data-libero-swap-endpoint="{{ url_for('match_libero_swap', match_id=match['id']) }}"
   data-team-list-endpoint="{{ url_for('api_teams') }}"
   data-match-teams-endpoint="{{ url_for('update_match_teams') }}"
   data-sets-endpoint="{{ url_for('update_sets') }}"
@@ -104,7 +105,7 @@
             <span data-team-name-label="A">{{ match["team_a_name"] }}</span>
             <span class="serve-indicator" data-server-indicator="A" role="img" aria-label="发球方" title="发球方" {% if (match["current_server"] or 'A') != 'A' %}hidden{% endif %}>🏐</span>
           </h2>
-          <div class="score-value" data-score="a">{{ match["score_a"] }}</div>
+          <div class="score-value" data-score="a"><span class="score-value__number" data-score-value>{{ match["score_a"] }}</span></div>
           <div class="score-controls mt-auto d-flex justify-content-center gap-2">
             <button class="btn btn-danger btn-lg score-button" type="button" data-team="a" data-action="increment" aria-label="Add one point to {{ match['team_a_name'] }}">+</button>
             <button class="btn btn-outline-danger btn-lg score-button" type="button" data-team="a" data-action="decrement" aria-label="Remove one point from {{ match['team_a_name'] }}">−</button>
@@ -165,7 +166,7 @@
             <span data-team-name-label="B">{{ match["team_b_name"] }}</span>
             <span class="serve-indicator" data-server-indicator="B" role="img" aria-label="发球方" title="发球方" {% if (match["current_server"] or 'A') != 'B' %}hidden{% endif %}>🏐</span>
           </h2>
-          <div class="score-value" data-score="b">{{ match["score_b"] }}</div>
+          <div class="score-value" data-score="b"><span class="score-value__number" data-score-value>{{ match["score_b"] }}</span></div>
           <div class="score-controls mt-auto d-flex justify-content-center gap-2">
             <button class="btn btn-primary btn-lg score-button" type="button" data-team="b" data-action="increment" aria-label="Add one point to {{ match['team_b_name'] }}">+</button>
             <button class="btn btn-outline-primary btn-lg score-button" type="button" data-team="b" data-action="decrement" aria-label="Remove one point from {{ match['team_b_name'] }}">−</button>
@@ -203,6 +204,44 @@
         </tbody>
       </table>
     </div>
+  </section>
+
+  <section class="libero-control-panel mt-4" aria-labelledby="libero-control-title">
+    <div class="libero-control-heading">
+      <div>
+        <p class="eyebrow mb-1">LIBERO CONTROL</p>
+        <h2 class="h6 mb-0" id="libero-control-title">自由人控制表</h2>
+      </div>
+      <span class="libero-set-count" data-libero-set-label>第 1 局</span>
+    </div>
+    <p class="libero-warning mb-3" data-libero-warning role="status" aria-live="polite" hidden></p>
+    <div class="libero-team-grid">
+      <section class="libero-team-card libero-team-card--a" data-libero-side="A" aria-label="红队自由人">
+        <div class="libero-team-heading"><strong>RED · A</strong><span data-libero-replacement-count="A">本局替换 0 次</span></div>
+        <div class="libero-team-current" data-libero-current="A">自由人处于场下</div>
+        <div class="libero-swap-controls">
+          <label class="visually-hidden" for="libero-picker-a">红队自由人</label>
+          <select class="form-select form-select-sm" id="libero-picker-a" data-libero-picker="A"></select>
+          <label class="visually-hidden" for="libero-target-a">被替换后排球员</label>
+          <select class="form-select form-select-sm" id="libero-target-a" data-libero-target="A"></select>
+          <button class="btn btn-sm btn-warning" type="button" data-libero-action="A">自由人换入</button>
+        </div>
+        <div class="libero-roster-list" data-libero-roster="A"></div>
+      </section>
+      <section class="libero-team-card libero-team-card--b" data-libero-side="B" aria-label="蓝队自由人">
+        <div class="libero-team-heading"><strong>BLUE · B</strong><span data-libero-replacement-count="B">本局替换 0 次</span></div>
+        <div class="libero-team-current" data-libero-current="B">自由人处于场下</div>
+        <div class="libero-swap-controls">
+          <label class="visually-hidden" for="libero-picker-b">蓝队自由人</label>
+          <select class="form-select form-select-sm" id="libero-picker-b" data-libero-picker="B"></select>
+          <label class="visually-hidden" for="libero-target-b">被替换后排球员</label>
+          <select class="form-select form-select-sm" id="libero-target-b" data-libero-target="B"></select>
+          <button class="btn btn-sm btn-warning" type="button" data-libero-action="B">自由人换入</button>
+        </div>
+        <div class="libero-roster-list" data-libero-roster="B"></div>
+      </section>
+    </div>
+    <p class="libero-action-status mb-0" data-libero-action-status role="status" aria-live="polite"></p>
   </section>
 
   <div class="scoreboard-actions mt-4" role="group" aria-label="比分操作">
@@ -254,4 +293,11 @@
   </div>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block page_scripts %}
+<script
+  src="{{ url_for('static', filename='confetti.js', v='1.9.3') }}"
+  defer
+></script>
 {% endblock %}

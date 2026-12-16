@@ -1,0 +1,74 @@
+{% extends "layout.html" %}
+
+{% block title %}History | VolleyMaster{% endblock %}
+
+{% block content %}
+<section class="page-panel history-page" aria-labelledby="history-title">
+  <header class="history-heading">
+    <div>
+      <p class="eyebrow mb-1">MATCH ARCHIVE</p>
+      <h1 class="h2 fw-bold mb-1" id="history-title">History</h1>
+      <p class="history-description mb-0">{{ total_count }} recorded matches</p>
+    </div>
+  </header>
+
+  {% if matches %}
+  <div class="history-card">
+    <div class="table-responsive history-table-wrap">
+      <table class="table table-hover align-middle history-table mb-0">
+        <thead>
+          <tr>
+            <th scope="col">Match</th>
+            <th scope="col">Score</th>
+            <th scope="col">Sets</th>
+            <th scope="col">Status</th>
+            <th scope="col">Events</th>
+            <th scope="col">Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for match in matches %}
+          <tr>
+            <td>
+              <a class="history-match-link" href="{{ url_for('history_detail', match_id=match['match_id']) }}">
+                <span class="history-team-name history-team-name--red">{{ match['team_a_name'] }}</span>
+                <span class="history-versus">vs</span>
+                <span class="history-team-name history-team-name--blue">{{ match['team_b_name'] }}</span>
+              </a>
+              <small class="history-match-id">Match #{{ match['match_id'] }}</small>
+            </td>
+            <td class="history-score">{{ match['score_a'] }}–{{ match['score_b'] }}</td>
+            <td>{{ match['sets_a'] }}–{{ match['sets_b'] }}</td>
+            <td><span class="history-status history-status--{{ match['status']|lower }}">{{ match['status']|replace('_', ' ')|title }}</span></td>
+            <td>{{ match['event_count'] }}</td>
+            <td>{{ match['created_at'] or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <nav class="history-pagination" aria-label="History pages">
+    <span>Page {{ page }} of {{ total_pages }}</span>
+    <div class="history-pagination-actions">
+      {% if page > 1 %}
+      <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('history', page=page - 1) }}">Previous</a>
+      {% else %}
+      <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Previous</span>
+      {% endif %}
+      {% if page < total_pages %}
+      <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('history', page=page + 1) }}">Next</a>
+      {% else %}
+      <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">Next</span>
+      {% endif %}
+    </div>
+  </nav>
+  {% else %}
+  <div class="history-card history-empty-state">
+    <h2 class="h5 mb-2">No matches yet</h2>
+    <p class="mb-0">Matches will appear here after they are recorded.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

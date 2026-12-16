@@ -31,7 +31,7 @@
     {% if request.endpoint == 'index' %}
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intro.js@8.7.0/minified/introjs.min.css">
     {% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='25') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='30') }}">
   </head>
   <body>
     <div
@@ -71,6 +71,9 @@
             </li>
             <li class="nav-item">
               <a class="nav-link {% if request.endpoint == 'rotation' %}active{% endif %}" id="onboarding-rotation-nav" href="{{ url_for('rotation') }}">Rotation</a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link {% if request.endpoint in ['history', 'history_detail'] %}active{% endif %}" href="{{ url_for('history') }}">History</a>
             </li>
             <li class="nav-item">
               <a class="nav-link {% if request.endpoint == 'rules' %}active{% endif %}" href="{{ url_for('rules') }}">Rules</a>
@@ -128,7 +131,7 @@
     <script src="https://cdn.jsdelivr.net/npm/intro.js@8.7.0/minified/intro.min.js" defer></script>
     {% endif %}
     {% block page_scripts %}{% endblock %}
-    <script src="{{ url_for('static', filename='script.js', v='25') }}" defer></script>
+    <script src="{{ url_for('static', filename='script.js', v='29') }}" defer></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

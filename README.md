@@ -1,159 +1,186 @@
-# 🏐 VolleyMaster
+# VolleyMaster
 
-**A full-stack match desk for volleyball teams, live scoring, court rotations, player statistics, and rules lookup.**
+**A Flask and SQLite match desk for volleyball teams, live scoring, court rotations, player statistics, and rules lookup.**
 
-![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?logo=javascript&logoColor=111111)
 
 ## Video Demo
 
-[YouTube Video Demo](link_here)
+[Watch the VolleyMaster video demo](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
-Replace `link_here` with the public or unlisted CS50 project demonstration before submitting.
+Replace `YOUR_VIDEO_ID` with the public or unlisted CS50 project video before submission.
 
-## Contents
+## Project Overview
 
-- [Description](#description)
-- [Tech Stack](#tech-stack)
-- [Core Features and Engineering Highlights](#core-features-and-engineering-highlights)
-- [Application Structure](#application-structure)
-- [How to Run](#how-to-run)
-- [CS50 Academic Honesty](#cs50-academic-honesty)
-- [Acknowledgments](#acknowledgments)
+VolleyMaster brings roster setup, lineups, rotations, live scoring, service tracking, match history, player activity, and rule lookup into one browser-based tool. It is designed for a coach or official who wants the score, serving order, court positions, and recorded player events in one place instead of maintaining separate paper sheets.
 
-## Description
+The application uses Flask to render pages and serve JSON endpoints. SQLite stores teams, rosters, match state, and event records. The included seed script creates synthetic examples so the history and player-stat pages have data to display.
 
-VolleyMaster is a browser-based volleyball match management application built with Flask, SQLite, server-rendered HTML, and native JavaScript. It brings common match-day tasks into one place so coaches and officials can prepare rosters, follow a live score, manage rotations, review player activity, and look up rules without switching between separate tools.
+## Core Features
 
-Paper score sheets and informal roster notes can make it difficult to keep player roles, substitutions, service, and set totals in sync. VolleyMaster brings these details into one match view and stores team and match records in a local SQLite database. The application is designed for a local development or classroom demonstration and includes sample data for exploring the main workflows.
+### Teams and rosters
 
-### Core features
+- Create and rename teams, then manage coaches and players on each team.
+- Record player number, position, captain status, libero status, and starter or substitute status.
+- Use the automatic lineup helper to arrange eligible players into a starting lineup.
 
-- Live scoreboard with points, sets, server, match status, timer, scoring history, and score undo.
-- Team and roster management for teams, players, coaches, starter/substitute status, and automatic lineup selection.
-- A two-sided court rotation view with position swaps and substitutions.
-- Player statistics with a Chart.js radar chart for recorded spikes, serves, blocks, defensive saves, and errors.
-- Searchable rules reference, paginated results, and access to the included FIVB rules PDF.
-- Responsive layout, persisted light/dark theme preference, homepage onboarding, and progressive web app caching.
+### Scoreboard and service tracking
 
-## Tech Stack
+- Track points, sets, the current set, match status, and an elapsed match timer.
+- Undo recent score changes, reset a match, adjust set totals, and swap the teams' left and right display positions.
+- View a win-probability estimate based on the current point margin and serving team.
+- See the current server, service round, consecutive service points, both teams' last exit scores, and a service-round table.
+- Lock six-player starting lineups from the Rotation page. The server checks the service order against the saved lineup and displays a warning when the recorded server does not match the expected player. The warning does not stop scoring.
+- Use the keyboard shortcuts `A` for a point to the left/red team, `L` for a point to the right/blue team, and `Space` to start or pause the timer.
+- Hear point and game-point cues through the browser's Web Audio API.
+- Animate changing score numerals with a brief 3D flip. The animation respects the browser's reduced-motion setting and leaves the surrounding scoreboard layout steady.
+- Celebrate a completed match with a short canvas-confetti sequence.
 
-| Area | Technologies |
+A regular set is won at 25 points with a lead of at least two. The third set uses 15 points with the same two-point margin. The match ends when a team wins two sets.
+
+### Rotation and libero controls
+
+- Import two team rosters into the court view and assign six players to each side.
+- Rotate lineups clockwise, swap court positions, and substitute bench players.
+- Mark liberos in team rosters, use the libero control panel to track back-row replacements, and record libero changes with the match.
+- Lock the starting lineup and enter the corresponding scoreboard match.
+
+### Rules reference
+
+- Search the rule collection by title, text, or category and browse results in pages.
+- Open the included FIVB rules PDF from the Rules page.
+- Build an in-memory dictionary index when the application starts to narrow ordinary text searches.
+
+### History and player reports
+
+- Browse paginated match history and open a match detail page.
+- Review match scores, event records, saved lineups, service information, and libero changes where those records exist.
+- View a Chart.js score-trend graph and export the event table as CSV.
+- Open a player report from a team roster. Its radar chart summarizes recorded spikes, serves, blocks, defensive saves, and errors.
+
+### Interface and offline support
+
+- Use the responsive Bootstrap layout, light and dark themes, and the first-visit Intro.js tour.
+- See homepage background effects built with a WebGL canvas and particles.js.
+- Install the site as a progressive web app where the browser supports installation.
+- Read previously visited pages and cached resources while offline. The Service Worker does not queue score or roster changes for later synchronization.
+
+## Engineering Highlights and CS50 Concepts
+
+| Implementation | What it demonstrates |
 | --- | --- |
-| Backend | Python, Flask, SQLite |
-| Frontend | Jinja templates, HTML5, CSS3, native JavaScript, Bootstrap 5.3.3 |
-| Charts | Chart.js, loaded from jsDelivr on the player statistics page |
-| Onboarding | Intro.js 8.7.0, loaded on the homepage |
-| Motion | Native WebGL particle canvas and particles.js 2.0.0 on the homepage |
-| Offline support | Web App Manifest and a custom Service Worker using the Cache API |
+| `collections.deque` undo history | Each match has an in-memory undo deque capped at 50 snapshots. A re-entrant lock protects score operations that update the undo state. The history is process-local and clears when the Flask process restarts. |
+| Dictionary-backed rule index | Startup code caches rule rows and maps unique one-character and adjacent two-character search grams to sets of rule IDs. Search intersects those postings, then checks the full query against candidate titles, content, and categories. Queries containing SQL wildcard characters use parameterized SQLite `LIKE` searches. |
+| SQLite joins and indexes | Match history joins matches, team names, and event rows. Player reports join players to teams and aggregate events. Indexes cover event lookup by player and event type, events by match, lineup rows by match and side/position, and libero events by match and team/set. |
+| Parameterized SQL | User-provided values are passed through SQLite `?` placeholders. This separates values from SQL syntax and reduces SQL injection risk. |
+| Fetch API | The browser uses `fetch()` to update scores, timers, lineups, substitutions, and match details through Flask JSON endpoints. |
+| Web Audio API | The scoreboard synthesizes point and game-point tones in the browser without audio files. |
+| Chart.js | Radar charts show player event totals. A line chart shows a match's recorded score-event trend. |
+| Service Worker and Cache API | The worker caches the application shell, visited pages, and selected resources. Navigation is network-first with cached-page fallback. |
+| canvas-confetti | The scoreboard loads the locally bundled canvas-confetti 1.9.3 script when a match ends. |
 
-Flask is the only Python package listed in `requirements.txt`. SQLite is provided by Python's standard library. Bootstrap, Chart.js, Intro.js, particles.js, and web fonts are loaded from external CDNs.
+The win-probability display is an explainable heuristic, not a trained model. It converts the point margin and a small serving-team adjustment into a logistic probability, then displays the result rounded between 1% and 99%.
 
-## Core Features and Engineering Highlights
+## Technology and Dependencies
 
-### Bounded score undo with `collections.deque`
+| Area | Implementation |
+| --- | --- |
+| Server | Python, Flask, and the Python standard-library `sqlite3` module |
+| Database | SQLite 3 |
+| Templates and UI | Jinja, HTML, CSS, native JavaScript, and Bootstrap 5.3.3 |
+| Charts | Chart.js loaded from jsDelivr on player-stat and match-history detail pages |
+| Homepage onboarding and particles | Intro.js 8.7.0 and particles.js 2.0.0, loaded on the homepage |
+| Fonts | Inter and Oxanium from Google Fonts |
+| Celebration | canvas-confetti 1.9.3, bundled in `static/confetti.js` |
+| Offline app shell | `static/manifest.json`, `static/sw.js`, and the browser Cache API |
 
-The server keeps a separate undo history for each match in a `defaultdict` of `collections.deque` instances. Before a score-changing operation, it records a snapshot containing the score, server, set totals, current set, and match status. The deque is bounded to the most recent 50 snapshots with `maxlen=50`.
+The only Python package in `requirements.txt` is `Flask>=3.0,<4.0`. SQLite and the other listed browser APIs come with Python or the browser. The JavaScript libraries are loaded from CDNs except for canvas-confetti, which is included in the repository. Chart.js currently uses an unpinned jsDelivr URL. No JavaScript package manager or `node_modules` directory is required.
 
-Appending a state and removing the newest state use the deque's right-hand end, so these stack operations are O(1). A re-entrant lock protects score and undo operations while they update the in-memory history. The score itself and score events are stored in SQLite. Undo snapshots are process-local, so restarting the Flask process clears the undo history.
+## Database Schema
 
-### In-memory rules search with a Python dictionary
+`init_db.py` creates the tables, adds missing columns to older databases, creates indexes, inserts built-in rule records, and creates an initial zero-score match when there are at least two teams and no match yet.
 
-At startup, `app.py` loads the rule records into an in-memory cache and builds a dictionary-backed inverted index. Each case-folded title, content field, and category contributes its unique one-character grams and adjacent two-character grams. The index maps each gram to a frozen set of rule IDs.
+| Table | Main fields and purpose | Foreign-key relationships |
+| --- | --- | --- |
+| `teams` | Team ID and name. | None declared. |
+| `players` | Team roster, player number and position, captain/libero flags, and starter/substitute status. | `team_id` references `teams.id`. |
+| `coaches` | Coach names assigned to teams. | `team_id` references `teams.id`. |
+| `rules` | Rule category, title, and text used by search and the PDF reference page. | None declared. |
+| `matches` | Team A and B IDs, points, set totals, current set, status, timer, current server, service streak, exit scores, rotation counts, and lineup-lock state. | `team_a_id` and `team_b_id` associate the participating teams in application queries. The current schema does not declare foreign-key constraints for these two columns. |
+| `score_events` | Match event type and side, timestamp, player and server IDs, service round, and exit-score flag. | `match_id` references `matches.id`; `player_id` and `server_player_id` reference `players.id` and become `NULL` if those players are deleted. |
+| `match_lineups` | The locked starting player for each of six positions on each match side, with a libero flag. | `match_id` references `matches.id` with `ON DELETE CASCADE`; `player_id` references `players.id` with `ON DELETE SET NULL`. A match side cannot repeat a position or player. |
+| `libero_events` | Match side, set, libero, replaced player, in/out action, rally number, and timestamp. | `match_id` references `matches.id` with `ON DELETE CASCADE`; `libero_id` and `replaced_player_id` reference `players.id` with `ON DELETE SET NULL`. |
 
-For a normal search query, VolleyMaster intersects the postings for the query's grams to obtain candidate IDs, then confirms that the complete query appears in a title, content field, or category. The index narrows which records need the full substring check. Results retain the rule cache's database order. Queries containing SQL wildcard characters (`%` or `_`) use parameterized SQLite `LIKE` queries instead. The implementation uses Python's built-in dictionary and sets rather than a separate Trie package.
-
-### Transparent win probability estimate
-
-The scoreboard calculates a heuristic estimate from the current point margin and serving team. It converts the margin and a small server adjustment into a logistic probability:
-
-```text
-margin = score_a - score_b
-log_odds = clamp(margin × 0.12 + server_adjustment, -60, 60)
-p_a = 1 / (1 + exp(-log_odds))
-```
-
-The server adjustment is `+0.16` when team A serves and `-0.16` when team B serves. The displayed percentage is rounded and bounded between 1% and 99%, and team B receives the complementary percentage. This is a small, explainable scoring heuristic. It is not a trained machine-learning model and does not use historical team or player data.
-
-### Progressive web app caching
-
-The manifest defines VolleyMaster's name, icons, start URL, display mode, and theme colors. The Service Worker is served from `/sw.js` so it can control the application root. During installation it pre-caches the app shell, manifest, and icons. It also stores successfully visited pages and caches style, script, image, and font resources, trimming its resource cache to 48 entries.
-
-Page navigation uses a network-first strategy and falls back to the matching cached page, the cached home page, or a small 503 offline response. Cached resources can be shown while the Service Worker fetches updated copies. API requests and write operations are not queued for later synchronization, so offline mode supports previously cached reading rather than offline match editing.
-
-### Additional interface work
-
-- Bootstrap provides the responsive layout and navigation components.
-- The theme toggle stores the selected light or dark theme in `localStorage`.
-- Intro.js runs on the homepage and guides first-time visitors to team setup, the scoreboard, and rotation.
-- Player radar charts visualize recorded actions, with text values also shown below the chart.
-- The rotation screen supports importing a lineup, rotating, swapping positions, and managing substitutes.
+The application enables SQLite foreign-key checks on its database connections. The schema also creates indexes for player/event statistics, match event retrieval, lineup lookup by match and side, and libero-event lookup by match, team, and set.
 
 ## Application Structure
 
 ```text
 VolleyMaster/
-├── app.py                         # Flask application, routes, scoring logic, search index
-├── database.db                    # Local SQLite database
-├── init_db.py                     # Schema creation, migrations, default match, rule seeds
-├── seed_data.py                   # Sample teams, rosters, matches, and score events
-├── requirements.txt               # Python dependencies
-├── README.md                      # Project documentation
+├── app.py                         # Flask pages, JSON endpoints, scoring, history, and rule search
+├── init_db.py                     # Database creation, migrations, indexes, rule seeds, default match
+├── seed_data.py                   # Synthetic demo teams, rosters, matches, and player events
+├── requirements.txt               # Python package requirements
+├── README.md                       # Project documentation
+├── .gitignore                      # Local environments, databases, and generated files
+├── database.db                     # Generated locally by init_db.py; ignored by Git
 ├── rules/
-│   └── FIVB-Volleyball_Rules2025_2028-EN-v05.pdf  # Included rules reference
+│   └── FIVB-Volleyball_Rules2025_2028-EN-v05.pdf
 ├── static/
-│   ├── background/
-│   │   ├── background_01.png        # Background variants
-│   │   ├── background_02.png
-│   │   ├── background_03.png
-│   │   ├── background_04.png
-│   │   └── background_05.png
-│   ├── icons/
-│   │   ├── volleyball-192.png      # PWA install icon
-│   │   ├── volleyball-512.png      # PWA install icon
-│   │   └── volleymaster-mark.svg   # Vector brand mark
-│   ├── court-bg.jpg                # Court artwork
-│   ├── manifest.json               # PWA metadata and install icons
-│   ├── script.js                   # Scoreboard, teams, rotation, charts, and UI behavior
-│   ├── style.css                   # Application styles and responsive layouts
-│   └── sw.js                       # App-shell, page, and resource caching
+│   ├── background/                 # Five homepage background images
+│   ├── icons/                      # PWA icons and VolleyMaster mark
+│   ├── confetti.js                 # Bundled canvas-confetti 1.9.3
+│   ├── history.js                  # Match trend chart
+│   ├── manifest.json               # PWA name, colors, and icons
+│   ├── script.js                   # Scoreboard, teams, rotation, stats, and UI behavior
+│   ├── style.css                   # Theme, layout, responsive design, and animations
+│   ├── sw.js                       # App-shell, page, and resource caching
+│   └── court-bg.jpg                # Court artwork
 └── templates/
-    ├── index.html                  # Home page and feature overview
-    ├── layout.html                 # Shared navigation, theme setup, and CDN scripts
-    ├── rotation.html               # Full-court lineup and rotation interface
-    ├── rules.html                  # Rules search results and pagination
-    ├── scoreboard.html             # Live match scoring interface
+    ├── index.html                  # Home and first-visit overview
+    ├── layout.html                 # Shared navigation, theme, CDN assets, and worker setup
+    ├── teams.html                  # Team list and creation
+    ├── team_detail.html            # Team roster, coaches, and player management
+    ├── scoreboard.html             # Live score, timer, service, libero, and event controls
+    ├── rotation.html               # Court positions, substitutions, libero control, and match entry
+    ├── rules.html                  # Rule search and pagination
     ├── stats.html                  # Player report and radar chart
-    ├── team_detail.html            # Team roster and coach management
-    └── teams.html                  # Team list and management
+    ├── history.html                # Match history list
+    └── history_detail.html         # Match detail, event list, trend chart, and CSV link
 ```
 
-### Main pages and routes
+`database.db` is created by the initialization command and is not a source file. The project `.gitignore` already excludes `venv/`, `.venv/`, `__pycache__/`, Python bytecode, `*.db`, and `*.sqlite3`.
 
-| Route | Purpose |
+## Main Pages
+
+| URL | What to do there |
 | --- | --- |
-| `/` | Home page and onboarding |
-| `/teams` | Team list and team creation |
-| `/team/<team_id>` | Team roster, coaches, and player management |
-| `/scoreboard` | Live match scoring and set controls |
-| `/rotation` | Court lineup, rotations, and substitutions |
-| `/players/<player_id>/stats` | Player statistics report |
-| `/rules` | Searchable, paginated rule reference |
-| `/rules/pdf` | Included FIVB rules PDF |
+| `/` | View the active match snapshot and the first-visit tour. |
+| `/teams` | Create teams and open team rosters. |
+| `/team/<int:team_id>` | Manage a team's players, coaches, and lineup. |
+| `/scoreboard` | Score the selected match, manage the timer, and view service and event details. |
+| `/rotation` | Arrange the court, rotate and substitute players, manage libero replacements, and lock the lineup. |
+| `/players/<int:player_id>/stats` | View a player's radar chart and event totals. |
+| `/rules` | Search and page through the rules reference. |
+| `/rules/pdf` | Open the included FIVB rules PDF. |
+| `/history` | Browse stored matches. |
+| `/history/<int:match_id>` | View a match's event record and trend chart. |
+| `/history/<int:match_id>/export` | Download that match's event data as CSV. |
 
-The database contains teams, players, coaches, matches, score events, and rules. `init_db.py` creates or migrates the schema and adds built-in rule records. `app.py` also initializes the database when the application starts.
+The browser uses the Fetch API to call the JSON routes in `app.py`. Match scoring and service-state endpoints update the same SQLite match and event records that power the history pages.
 
-## How to Run
+## Local Setup and Run
 
-### Prerequisites
+### Requirements
 
-- Python 3 with `venv` and `pip` available.
-- A modern browser. Service Workers and the PWA install experience work on `localhost` or a secure HTTPS origin.
-- Internet access for the CDN-hosted Bootstrap, Chart.js, Intro.js, particles.js, and font assets.
+- Python 3.9 or later with `venv` and `pip`.
+- A modern browser. Service Workers and PWA installation work on `localhost` or an HTTPS origin.
+- Internet access for Bootstrap, Chart.js, Intro.js, particles.js, and Google Fonts loaded from CDNs.
 
-Run the following commands from the project root, where `app.py` and `requirements.txt` are located.
+Run the commands from the project root, where `app.py` and `requirements.txt` are located.
 
 ### 1. Create and activate a virtual environment
 
@@ -164,6 +191,13 @@ py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
+**Windows Git Bash**
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate
+```
+
 **macOS or Linux**
 
 ```bash
@@ -171,64 +205,59 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-After activation, `python` and `pip` refer to the virtual environment.
-
-### 2. Install dependencies
+### 2. Install Python dependencies
 
 ```bash
-python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-### 3. Initialize the database and add sample data
+### 3. Initialize the database and add demo data
 
 ```bash
 python init_db.py
 python seed_data.py
 ```
 
-`init_db.py` creates or updates `database.db`, adds the rules reference records, and ensures a default match exists. `seed_data.py` creates five demo teams with 12 players each, sample coaches, matches, and player event records. Re-running it removes those five named demo teams and their related players, coaches, matches, and score events before recreating them. Teams with other names remain in the database.
+`init_db.py` creates or migrates `database.db`, inserts the built-in rules, and creates an initial match if the database has at least two teams and no matches. The application also calls the database initializer when `app.py` is imported.
 
-The application also runs database initialization when Flask starts, but running the two commands above makes the setup steps explicit and prepares the sample data before opening the site.
+`seed_data.py` creates five named demo teams, 12 players and one coach per team, four finished sample matches, and randomized player event rows for the radar and history pages. The event count varies between runs. Re-running the script first removes and recreates those five named demo teams and their related rosters, coaches, matches, and event records. It does not create saved lineup snapshots for the sample matches. The sample player events are synthetic demo data, not official rally-by-rally records.
 
-For a custom Flask session key, set `FLASK_SECRET_KEY` before starting the server.
-
-**PowerShell**
-
-```powershell
-$env:FLASK_SECRET_KEY = "replace-with-a-private-random-value"
-```
-
-**macOS or Linux**
-
-```bash
-export FLASK_SECRET_KEY="replace-with-a-private-random-value"
-```
-
-### 4. Start the development server
-
-Either command starts the Flask development server:
-
-```bash
-flask --app app run --debug
-```
-
-or:
+### 4. Start Flask
 
 ```bash
 python app.py
 ```
 
-Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in a browser. The server uses the local `database.db` file beside the Python source files.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000) on the computer running the server. The database file is stored beside the Python files.
+
+### Show the app on another device on your local network
+
+For a classroom or local-network demo, change the `app.run(...)` call at the bottom of `app.py` to:
+
+```python
+app.run(host='0.0.0.0')
+```
+
+Restart the server, find the host computer's LAN IP address, then open `http://<LAN-IP>:5000` on a device connected to the same network. The host firewall must allow the connection.
+
+## Feature Verification and Demo Walkthrough
+
+1. **History and trend chart** — Open `/history`, select one of the sample matches, review the recorded events and trend chart, then use **Export CSV**.
+2. **Player radar chart** — Open `/teams`, select a demo team, and open a player's report. The seeded player events populate the spike, serve, block, defense, and error totals.
+3. **Rotation and service order** — Open `/rotation`, import teams, arrange six non-libero starters per side, and lock the starting lineup. The scoreboard then shows the server, service round, streak, exit scores, and any position-check warning.
+4. **3D score animation and keyboard input** — Open `/scoreboard` and award a point with the on-screen controls or `A` and `L`. The changing numeral flips vertically when reduced motion is not enabled. Press `Space` to toggle the match timer.
+5. **Victory celebration** — Finish a match by winning two sets. Regular sets require 25 points and a two-point lead. The third set, if played, requires 15 points and a two-point lead. The confetti sequence runs when the second set is won.
+6. **Clear an old Service Worker cache** — In Chrome or Edge, open DevTools, go to **Application → Service Workers**, select **Unregister**, then open **Application → Storage** and choose **Clear site data**. Reload the page. You can also enable **Update on reload** in the Service Workers panel while developing.
 
 ## CS50 Academic Honesty
 
-This project was completed as part of CS50x. All code is my own original work unless otherwise cited.
+I confirm that I have followed CS50's Academic Honesty policy. This project is my own work except where third-party code, libraries, references, or assets are identified in the source files or acknowledged below.
 
 ## Acknowledgments
 
 - CS50x for the course structure and project-based learning framework.
 - The FIVB for the volleyball rules reference included in `rules/`.
-- The Flask and SQLite communities for the web framework and embedded database.
-- The Bootstrap, Chart.js, Intro.js, and particles.js projects for the interface libraries used by VolleyMaster.
-- The open-source community for documentation, examples, and browser APIs that informed the implementation.
+- Flask and SQLite for the server framework and embedded database.
+- Bootstrap, Chart.js, Intro.js, particles.js, and Google Fonts for the external interface resources used by the project.
+- Kiril Vatev for canvas-confetti 1.9.3, whose ISC license notice is preserved in `static/confetti.js`.
+- Open-source documentation and browser API references that informed the implementation.

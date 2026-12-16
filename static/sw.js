@@ -1,11 +1,13 @@
-const SHELL_CACHE = "volleymaster-shell-v1";
-const PAGE_CACHE = "volleymaster-pages-v1";
-const RESOURCE_CACHE = "volleymaster-resources-v1";
+const SHELL_CACHE = "volleymaster-shell-v5";
+const PAGE_CACHE = "volleymaster-pages-v5";
+const RESOURCE_CACHE = "volleymaster-resources-v5";
 const CURRENT_CACHES = new Set([SHELL_CACHE, PAGE_CACHE, RESOURCE_CACHE]);
 const APP_SHELL = [
   "/",
-  "/static/style.css?v=25",
-  "/static/script.js?v=25",
+  "/static/style.css?v=30",
+  "/static/script.js?v=29",
+  "/static/history.js?v=1",
+  "/static/confetti.js?v=1.9.3",
   "/static/manifest.json",
   "/static/icons/volleyball-192.png",
   "/static/icons/volleyball-512.png",

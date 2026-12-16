@@ -587,6 +587,11 @@ function initializeScoreboard(scoreboard) {
   const serviceStreak = scoreboard.querySelector("[data-service-streak]");
   const serviceWarning = scoreboard.querySelector("[data-service-warning]");
   const serviceRoundRows = scoreboard.querySelector("[data-service-round-rows]");
+  const liberoSwapEndpoint = scoreboard.dataset.liberoSwapEndpoint;
+  const liberoWarning = scoreboard.querySelector("[data-libero-warning]");
+  const liberoSetLabel = scoreboard.querySelector("[data-libero-set-label]");
+  const liberoActionStatus = scoreboard.querySelector("[data-libero-action-status]");
+  const liberoActionButtons = scoreboard.querySelectorAll("[data-libero-action]");
   const historyPanel = scoreboard.querySelector("[data-score-history]");
   const historyStatus = scoreboard.querySelector("[data-score-history-status]");
   const historyTable = scoreboard.querySelector("[data-score-history-table]");
@@ -597,9 +602,16 @@ function initializeScoreboard(scoreboard) {
   const winSegmentRed = scoreboard.querySelector('[data-win-segment="a"]');
   const winSegmentBlue = scoreboard.querySelector('[data-win-segment="b"]');
   const matchTimer = initializeMatchTimer(scoreboard, matchId, timerEndpoint);
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const scoreAnimations = new WeakMap();
   let scoreRequestInProgress = false;
   let teamRequestInProgress = false;
+  let liberoActionInProgress = false;
+  let currentLiberoState = null;
   let availableTeams = [];
+  let matchCelebrationTriggered = false;
+  let celebrationInterval = null;
+  let celebrationStopTimeout = null;
 
   window.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
@@ -626,30 +638,158 @@ function initializeScoreboard(scoreboard) {
     }
   });
 
-  [scoreAElement, scoreBElement].forEach((scoreElement) => {
-    let previousScore = scoreElement.textContent;
-    let animationTimeout = null;
-    const scoreObserver = new MutationObserver(() => {
-      const nextScore = scoreElement.textContent;
-      if (nextScore === previousScore) {
+  function setScoreValue(scoreElement, value, { animate = false } = {}) {
+    const numberElement = scoreElement.querySelector("[data-score-value]");
+    const nextValue = String(value);
+    const currentValue = numberElement.textContent.trim();
+    const activeAnimation = scoreAnimations.get(numberElement);
+
+    if (activeAnimation?.targetValue === nextValue) {
+      return false;
+    }
+
+    if (currentValue === nextValue) {
+      cancelScoreAnimation(numberElement);
+      return false;
+    }
+
+    cancelScoreAnimation(numberElement);
+    if (animate && !reducedMotion.matches && typeof numberElement.animate === "function") {
+      animateScoreFlip(numberElement, nextValue);
+    } else {
+      numberElement.textContent = nextValue;
+    }
+    return true;
+  }
+
+  function cancelScoreAnimation(numberElement) {
+    const activeAnimation = scoreAnimations.get(numberElement);
+    scoreAnimations.delete(numberElement);
+    activeAnimation?.animation?.cancel();
+    numberElement.style.removeProperty("transform");
+  }
+
+  async function animateScoreFlip(numberElement, nextValue) {
+    const animationState = { targetValue: nextValue, animation: null };
+    scoreAnimations.set(numberElement, animationState);
+    const isCurrentAnimation = () => scoreAnimations.get(numberElement) === animationState;
+
+    try {
+      const flipOut = numberElement.animate(
+        [
+          { transform: "rotateX(0deg)" },
+          { transform: "rotateX(-90deg)" },
+        ],
+        { duration: 140, easing: "ease-in", fill: "forwards" },
+      );
+      animationState.animation = flipOut;
+      await flipOut.finished;
+      if (!isCurrentAnimation()) {
         return;
       }
 
-      previousScore = nextScore;
-      scoreElement.classList.remove("score-value--changing");
-      void scoreElement.offsetWidth;
-      scoreElement.classList.add("score-value--changing");
-      window.clearTimeout(animationTimeout);
-      animationTimeout = window.setTimeout(() => {
-        scoreElement.classList.remove("score-value--changing");
-      }, 460);
+      numberElement.textContent = nextValue;
+      numberElement.style.transform = "rotateX(90deg)";
+      flipOut.cancel();
+
+      const flipIn = numberElement.animate(
+        [
+          { transform: "rotateX(90deg)" },
+          { transform: "rotateX(0deg)" },
+        ],
+        { duration: 165, easing: "ease-out" },
+      );
+      animationState.animation = flipIn;
+      await flipIn.finished;
+      if (!isCurrentAnimation()) {
+        return;
+      }
+
+      numberElement.style.transform = "rotateX(0deg)";
+      flipIn.cancel();
+      numberElement.style.removeProperty("transform");
+      scoreAnimations.delete(numberElement);
+    } catch (error) {
+      if (!isCurrentAnimation()) {
+        return;
+      }
+      numberElement.textContent = nextValue;
+      numberElement.style.removeProperty("transform");
+      scoreAnimations.delete(numberElement);
+      console.error("Score flip animation could not finish.", error);
+    }
+  }
+
+  function celebrateMatchEnd() {
+    if (matchCelebrationTriggered) {
+      return;
+    }
+    if (typeof window.confetti !== "function") {
+      return;
+    }
+
+    matchCelebrationTriggered = true;
+    const sharedOptions = {
+      colors: ["#ff4d6d", "#4dabf7", "#ffd43b", "#22d3ee", "#ffffff"],
+      disableForReducedMotion: true,
+      zIndex: 99999,
+    };
+
+    window.confetti({
+      ...sharedOptions,
+      particleCount: 200,
+      spread: 100,
+      startVelocity: 55,
+      ticks: 220,
+      origin: { y: 0.6 },
     });
-    scoreObserver.observe(scoreElement, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
-  });
+
+    const fireSideCannons = () => {
+      window.confetti({
+        ...sharedOptions,
+        angle: 60,
+        particleCount: 80,
+        spread: 70,
+        startVelocity: 48,
+        ticks: 130,
+        origin: { x: 0, y: 0.7 },
+      });
+      window.confetti({
+        ...sharedOptions,
+        angle: 120,
+        particleCount: 80,
+        spread: 70,
+        startVelocity: 48,
+        ticks: 130,
+        origin: { x: 1, y: 0.7 },
+      });
+    };
+
+    fireSideCannons();
+    celebrationInterval = window.setInterval(fireSideCannons, 220);
+    celebrationStopTimeout = window.setTimeout(() => {
+      if (celebrationInterval !== null) {
+        window.clearInterval(celebrationInterval);
+        celebrationInterval = null;
+      }
+      celebrationStopTimeout = null;
+    }, 3000);
+  }
+
+  function clearMatchCelebration() {
+    if (celebrationInterval !== null) {
+      window.clearInterval(celebrationInterval);
+      celebrationInterval = null;
+    }
+    if (celebrationStopTimeout !== null) {
+      window.clearTimeout(celebrationStopTimeout);
+      celebrationStopTimeout = null;
+    }
+    if (typeof window.confetti === "function") {
+      window.confetti.reset();
+    }
+    matchCelebrationTriggered = false;
+  }
 
   function captureScoreState() {
     return {
@@ -675,8 +815,8 @@ function initializeScoreboard(scoreboard) {
   }
 
   function applyScoreState(state) {
-    scoreAElement.textContent = state.score_a;
-    scoreBElement.textContent = state.score_b;
+    setScoreValue(scoreAElement, state.score_a);
+    setScoreValue(scoreBElement, state.score_b);
     scoreboard.dataset.setsA = state.sets_a;
     scoreboard.dataset.setsB = state.sets_b;
     scoreboard.dataset.currentSet = state.current_set;
@@ -736,6 +876,9 @@ function initializeScoreboard(scoreboard) {
     const warning = warningOverride ?? state.warning;
     serviceWarning.textContent = warning || "";
     serviceWarning.hidden = !warning;
+    if (state.libero_state) {
+      renderLiberoState(state.libero_state);
+    }
 
     serviceRoundRows.replaceChildren();
     if (!state.lineup_locked || !state.rounds?.length) {
@@ -774,6 +917,144 @@ function initializeScoreboard(scoreboard) {
     });
   }
 
+  function renderLiberoState(state) {
+    if (!state?.teams) {
+      return;
+    }
+
+    currentLiberoState = state;
+    liberoSetLabel.textContent = "第 " + state.set_number + " 局";
+    liberoWarning.textContent = state.warning || "";
+    liberoWarning.hidden = !state.warning;
+
+    for (const side of ["A", "B"]) {
+      const team = state.teams[side];
+      const picker = scoreboard.querySelector('[data-libero-picker="' + side + '"]');
+      const target = scoreboard.querySelector('[data-libero-target="' + side + '"]');
+      const actionButton = scoreboard.querySelector('[data-libero-action="' + side + '"]');
+      const currentLabel = scoreboard.querySelector('[data-libero-current="' + side + '"]');
+      const replacementCount = scoreboard.querySelector(
+        '[data-libero-replacement-count="' + side + '"]',
+      );
+      const roster = scoreboard.querySelector('[data-libero-roster="' + side + '"]');
+      const previousLiberoId = picker.value;
+      const previousTargetId = target.value;
+
+      replacementCount.textContent = "本局替换 " + team.replacements_this_set + " 次";
+      if (team.on_court) {
+        const replacedLabel = team.on_court.replaced_player_name
+          ? "，替换 #" + (team.on_court.replaced_player_number ?? "?")
+            + " " + team.on_court.replaced_player_name
+          : "";
+        currentLabel.textContent = "#" + (team.on_court.number ?? "?") + " "
+          + (team.on_court.name || "自由人")
+          + " 在 " + team.on_court.current_position + " 号位" + replacedLabel;
+      } else {
+        currentLabel.textContent = team.liberos.length ? "自由人处于场下" : "队伍未登记自由人";
+      }
+
+      roster.replaceChildren();
+      team.liberos.forEach((libero) => {
+        const chip = document.createElement("span");
+        chip.className = "libero-roster-chip";
+        chip.classList.toggle("libero-roster-chip--on-court", Boolean(libero.is_on_court));
+        const positionLabel = libero.is_on_court
+          ? " · " + libero.current_position + " 号位在场"
+          : " · 场下";
+        const replacedLabel = libero.replaced_player_name
+          ? " · 换下" + libero.replaced_player_name
+          : "";
+        chip.textContent = "#" + (libero.number ?? "?") + " "
+          + (libero.name || "自由人") + positionLabel + replacedLabel;
+        roster.append(chip);
+      });
+
+      picker.replaceChildren();
+      const liberoPlaceholder = document.createElement("option");
+      liberoPlaceholder.value = "";
+      liberoPlaceholder.textContent = team.on_court ? "当前在场自由人" : "选择自由人";
+      picker.append(liberoPlaceholder);
+      const availableLiberos = team.on_court
+        ? [team.on_court]
+        : team.liberos.filter((libero) => !libero.is_on_court);
+      availableLiberos.forEach((libero) => {
+        const option = document.createElement("option");
+        option.value = String(libero.id);
+        option.textContent = "#" + (libero.number ?? "?") + " " + (libero.name || "自由人");
+        picker.append(option);
+      });
+      picker.value = team.on_court
+        ? String(team.on_court.id)
+        : availableLiberos.some((libero) => String(libero.id) === previousLiberoId)
+          ? previousLiberoId
+          : "";
+
+      const availableTargets = team.on_court
+        ? [{
+          id: team.on_court.replaced_player_id,
+          name: team.on_court.replaced_player_name,
+          number: team.on_court.replaced_player_number,
+          current_position: team.on_court.current_position,
+        }]
+        : team.current_lineup.filter(
+          (player) => !player.is_libero && [1, 5, 6].includes(player.current_position),
+        ).map((player) => ({
+          id: player.player_id,
+          name: player.name,
+          number: player.number,
+          current_position: player.current_position,
+        }));
+      target.replaceChildren();
+      const targetPlaceholder = document.createElement("option");
+      targetPlaceholder.value = "";
+      targetPlaceholder.textContent = team.on_court ? "原替换球员" : "选择后排球员";
+      target.append(targetPlaceholder);
+      availableTargets.forEach((player) => {
+        if (player.id == null) {
+          return;
+        }
+        const option = document.createElement("option");
+        option.value = String(player.id);
+        option.textContent = "#" + (player.number ?? "?") + " "
+          + (player.name || "未命名球员") + " · " + player.current_position + " 号位";
+        target.append(option);
+      });
+      target.value = team.on_court
+        ? String(team.on_court.replaced_player_id ?? "")
+        : availableTargets.some((player) => String(player.id) === previousTargetId)
+          ? previousTargetId
+          : "";
+
+      actionButton.textContent = team.on_court ? "自由人换出" : "自由人换入";
+    }
+
+    updateLiberoControls();
+  }
+
+  function updateLiberoControls() {
+    const controlsLocked = scoreRequestInProgress || teamRequestInProgress || liberoActionInProgress;
+    const matchFinished = scoreboard.dataset.matchStatus === "finished";
+    const lineupLocked = scoreboard.dataset.lineupLocked === "true";
+
+    liberoActionButtons.forEach((button) => {
+      const side = button.dataset.liberoAction;
+      const team = currentLiberoState?.teams?.[side];
+      const picker = scoreboard.querySelector('[data-libero-picker="' + side + '"]');
+      const target = scoreboard.querySelector('[data-libero-target="' + side + '"]');
+      const teamHasLibero = Boolean(team?.liberos?.length);
+      picker.disabled = controlsLocked || matchFinished || !lineupLocked
+        || Boolean(team?.on_court) || !teamHasLibero;
+      target.disabled = controlsLocked || matchFinished || !lineupLocked
+        || Boolean(team?.on_court) || target.options.length <= 1;
+      if (team?.on_court) {
+        picker.disabled = true;
+        target.disabled = true;
+      }
+      button.disabled = controlsLocked || matchFinished || !lineupLocked
+        || !picker.value || !target.value;
+    });
+  }
+
   async function loadServiceState() {
     try {
       const response = await fetch(serviceEndpoint, { headers: { Accept: "application/json" } });
@@ -788,6 +1069,61 @@ function initializeScoreboard(scoreboard) {
       console.error(error);
     }
   }
+
+  scoreboard.querySelectorAll("[data-libero-picker], [data-libero-target]").forEach((select) => {
+    select.addEventListener("change", updateLiberoControls);
+  });
+
+  liberoActionButtons.forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (scoreRequestInProgress || teamRequestInProgress || liberoActionInProgress) {
+        return;
+      }
+
+      const side = button.dataset.liberoAction;
+      const team = currentLiberoState?.teams?.[side];
+      const picker = scoreboard.querySelector('[data-libero-picker="' + side + '"]');
+      const target = scoreboard.querySelector('[data-libero-target="' + side + '"]');
+      if (!team || !picker.value || !target.value) {
+        return;
+      }
+
+      const action = team.on_court ? "out" : "in";
+      liberoActionInProgress = true;
+      liberoActionStatus.textContent = "正在记录自由人替换…";
+      liberoActionStatus.setAttribute("aria-busy", "true");
+      updateControls();
+
+      try {
+        const response = await fetch(liberoSwapEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            team_side: side,
+            action,
+            libero_id: Number(picker.value),
+            replaced_player_id: Number(target.value),
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "无法记录自由人替换。");
+        }
+
+        renderServiceState(result.service_state, result.warning);
+        liberoActionStatus.textContent = action === "in"
+          ? "自由人已换入。"
+          : "自由人已换出。";
+      } catch (error) {
+        liberoActionStatus.textContent = error.message;
+        console.error(error);
+      } finally {
+        liberoActionInProgress = false;
+        liberoActionStatus.removeAttribute("aria-busy");
+        updateControls();
+      }
+    });
+  });
 
   function setUndoAvailability(canUndo) {
     scoreboard.dataset.undoAvailable = String(Boolean(canUndo));
@@ -812,7 +1148,7 @@ function initializeScoreboard(scoreboard) {
 
   function updateControls() {
     const matchFinished = scoreboard.dataset.matchStatus === "finished";
-    const controlsLocked = scoreRequestInProgress || teamRequestInProgress;
+    const controlsLocked = scoreRequestInProgress || teamRequestInProgress || liberoActionInProgress;
     scoreButtons.forEach((button) => {
       button.disabled = controlsLocked || matchFinished;
     });
@@ -825,6 +1161,7 @@ function initializeScoreboard(scoreboard) {
     });
     undoButton.disabled = controlsLocked || scoreboard.dataset.undoAvailable !== "true";
     resetButton.disabled = controlsLocked;
+    updateLiberoControls();
   }
 
   function clearScoreError() {
@@ -1077,9 +1414,11 @@ function initializeScoreboard(scoreboard) {
         return;
       }
 
-      scoreElement.textContent = action === "increment"
-        ? currentScore + 1
-        : Math.max(0, currentScore - 1);
+      setScoreValue(
+        scoreElement,
+        action === "increment" ? currentScore + 1 : Math.max(0, currentScore - 1),
+        { animate: true },
+      );
       if (action === "increment") {
         scoreboard.dataset.matchStatus = "live";
       }
@@ -1107,8 +1446,8 @@ function initializeScoreboard(scoreboard) {
           throw new Error(result.error || "Unable to update the score.");
         }
 
-        scoreAElement.textContent = result.score_a;
-        scoreBElement.textContent = result.score_b;
+        setScoreValue(scoreAElement, result.score_a, { animate: true });
+        setScoreValue(scoreBElement, result.score_b, { animate: true });
         scoreboard.dataset.matchStatus = result.status;
         setCurrentServer(scoreboard, result.current_server);
         setUndoAvailability(result.can_undo);
@@ -1170,6 +1509,9 @@ function initializeScoreboard(scoreboard) {
           setUndoAvailability(synchronizedState.can_undo);
           updateWinProbability(synchronizedState.win_probability);
           window.alert(`${winnerName}队获胜本局`);
+          if (matchWon) {
+            celebrateMatchEnd();
+          }
         } else {
           applyScoreState(nextState);
         }
@@ -1268,6 +1610,7 @@ function initializeScoreboard(scoreboard) {
       applyScoreState(result);
       setUndoAvailability(result.can_undo);
       updateWinProbability(result.win_probability);
+      clearMatchCelebration();
       await matchTimer.reset({ beepAtZero: true });
       historyRows.replaceChildren();
       historyTable.classList.add("d-none");
@@ -1585,6 +1928,8 @@ function initializeRotation(rotation) {
       selectedPosition: null,
       selectedBenchIndex: null,
       substitutionInProgress: false,
+      liberoPairs: new Map(),
+      liberoReplacementCount: 0,
     };
   });
 
@@ -1598,8 +1943,12 @@ function initializeRotation(rotation) {
     }
 
     const players = team ? [...team.players] : [];
-    const starters = players.filter((player) => !Boolean(player.is_bench));
-    const substitutes = players.filter((player) => Boolean(player.is_bench));
+    const starters = players.filter(
+      (player) => !Boolean(player.is_bench) && !isLibero(player),
+    );
+    const substitutes = players.filter(
+      (player) => Boolean(player.is_bench) || isLibero(player),
+    );
     const activePlayers = Array(6).fill(null);
     const remainingStarters = [...starters];
     const missingRoles = [];
@@ -1620,7 +1969,6 @@ function initializeRotation(rotation) {
       activePlayers[position - 1] = remainingStarters.splice(playerIndex, 1)[0];
     }
 
-    assignRoleOrStarter("Libero", [1, 5, 6], isLibero);
     assignRoleOrStarter("Setter", [2], (player) => hasPosition(player, "setter", "二传"));
     assignRoleOrStarter("Outside Hitter", [4], (player) =>
       hasPosition(player, "outside hitter", "主攻"),
@@ -1768,6 +2116,63 @@ function initializeRotation(rotation) {
       );
     });
     renderBench(state);
+    renderRotationLiberoSide(state);
+  }
+
+  function renderRotationLiberoSide(state) {
+    const roster = rotation.querySelector(`[data-rotation-libero-roster="${state.side}"]`);
+    const status = rotation.querySelector(`[data-rotation-libero-status="${state.side}"]`);
+    const count = rotation.querySelector(`[data-rotation-libero-count="${state.side}"]`);
+    const liberos = [...(state.team?.players || [])].filter(isLibero);
+    roster.replaceChildren();
+    count.textContent = `本局替换 ${state.liberoReplacementCount} 次`;
+
+    const warningPanel = rotation.querySelector("[data-rotation-libero-warning]");
+    const warning = sides.map(getRotationLiberoWarning).find(Boolean) || "";
+    warningPanel.textContent = warning;
+    warningPanel.hidden = !warning;
+
+    if (!state.team) {
+      status.textContent = "导入队伍后显示自由人状态";
+      return;
+    }
+
+    const onCourtLibero = state.activePlayers
+      .map((player, index) => ({ player, position: index + 1 }))
+      .find(({ player }) => isLibero(player));
+    if (onCourtLibero) {
+      const replaced = state.liberoPairs.get(onCourtLibero.player.id);
+      status.textContent = `${onCourtLibero.player.name} 在场${replaced ? `，替换 #${replaced.number ?? "?"} ${replaced.name}` : "，替换对象未记录"}`;
+    } else {
+      status.textContent = liberos.length ? "自由人处于场下" : "队伍未登记自由人";
+    }
+
+    liberos.forEach((libero) => {
+      const chip = document.createElement("span");
+      const currentPosition = state.activePlayers.indexOf(libero) + 1;
+      const replaced = state.liberoPairs.get(libero.id);
+      chip.className = "libero-roster-chip";
+      chip.classList.toggle("libero-roster-chip--on-court", currentPosition > 0);
+      chip.textContent = `#${libero.number ?? "?"} ${libero.name || "自由人"} · ${currentPosition > 0 ? `${currentPosition}号位在场` : "场下"}${replaced ? ` · 换下${replaced.name}` : ""}`;
+      roster.append(chip);
+    });
+
+  }
+
+  function getRotationLiberoWarning(state) {
+    const libero = state.activePlayers
+      .map((player, index) => ({ player, position: index + 1 }))
+      .find(({ player }) => isLibero(player));
+    if (!libero) {
+      return "";
+    }
+    if ([2, 3, 4].includes(libero.position)) {
+      return `${state.team?.name || "队伍"}的自由人不能在前排（2、3、4号位），请确认轮转。`;
+    }
+    if (libero.position === 1) {
+      return `${state.team?.name || "队伍"}的自由人到了1号位，不能发球，请换下自由人或确认轮转。`;
+    }
+    return "";
   }
 
   async function importTeam(state) {
@@ -1796,6 +2201,8 @@ function initializeRotation(rotation) {
       state.activePlayers = lineup.activePlayers;
       state.benchPlayers = lineup.benchPlayers;
       state.missingRoles = lineup.missingRoles;
+      state.liberoPairs.clear();
+      state.liberoReplacementCount = 0;
       state.selectedPosition = null;
       state.selectedBenchIndex = null;
       renderSide(state);
@@ -1852,6 +2259,17 @@ function initializeRotation(rotation) {
     const selectedPositionButton = state.court.querySelector(
       `[data-position="${state.selectedPosition}"]`,
     );
+    const selectedPlayer = state.activePlayers[state.selectedPosition - 1];
+    const destinationPlayer = state.activePlayers[position - 1];
+    const liberoDestination = isLibero(selectedPlayer) ? position : state.selectedPosition;
+    if (isLibero(selectedPlayer) || isLibero(destinationPlayer)) {
+      if ([2, 3, 4].includes(liberoDestination)) {
+        state.selectedPosition = null;
+        state.status.textContent = "自由人只能在后排位置（1、5、6号位）活动。";
+        renderSide(state);
+        return;
+      }
+    }
     [state.activePlayers[state.selectedPosition - 1], state.activePlayers[position - 1]] = [
       state.activePlayers[position - 1],
       state.activePlayers[state.selectedPosition - 1],
@@ -1876,6 +2294,51 @@ function initializeRotation(rotation) {
 
     if (!state.team?.id || incomingPlayer.id == null || outgoingPlayer.id == null) {
       state.status.textContent = "Import the team roster again before making a substitution.";
+      return;
+    }
+
+    const incomingIsLibero = isLibero(incomingPlayer);
+    const outgoingIsLibero = isLibero(outgoingPlayer);
+    if (incomingIsLibero && ![1, 5, 6].includes(position)) {
+      state.status.textContent = "自由人只能替换后排球员（1、5、6号位）。";
+      state.selectedBenchIndex = null;
+      renderSide(state);
+      return;
+    }
+    if (incomingIsLibero && state.activePlayers.some(isLibero)) {
+      state.status.textContent = "同一时间只能有一名自由人在场。";
+      renderSide(state);
+      return;
+    }
+    if (outgoingIsLibero) {
+      const pairedPlayer = state.liberoPairs.get(outgoingPlayer.id);
+      if (!pairedPlayer || pairedPlayer.id !== incomingPlayer.id) {
+        state.status.textContent = "必须由自由人此前替换的球员将其换回。";
+        renderSide(state);
+        return;
+      }
+      state.activePlayers[position - 1] = incomingPlayer;
+      state.benchPlayers[benchIndex] = outgoingPlayer;
+      incomingPlayer.is_bench = false;
+      outgoingPlayer.is_bench = true;
+      state.liberoPairs.delete(outgoingPlayer.id);
+      state.selectedPosition = null;
+      state.selectedBenchIndex = null;
+      state.status.textContent = `${outgoingPlayer.name} 已由 #${incomingPlayer.number ?? "?"} ${incomingPlayer.name} 换回。`;
+      renderSide(state);
+      return;
+    }
+    if (incomingIsLibero) {
+      state.activePlayers[position - 1] = incomingPlayer;
+      state.benchPlayers[benchIndex] = outgoingPlayer;
+      incomingPlayer.is_bench = false;
+      outgoingPlayer.is_bench = true;
+      state.liberoPairs.set(incomingPlayer.id, outgoingPlayer);
+      state.liberoReplacementCount += 1;
+      state.selectedPosition = null;
+      state.selectedBenchIndex = null;
+      state.status.textContent = `${incomingPlayer.name} 替换 ${outgoingPlayer.name}，完成自由人换入。`;
+      renderSide(state);
       return;
     }
 
@@ -1982,9 +2445,10 @@ function initializeRotation(rotation) {
     }
 
     const lineups = {};
+    const liberoSwaps = [];
     for (const state of sides) {
       const selectedTeamId = Number(state.teamPicker.value);
-      const playerIds = state.activePlayers.map((player) => Number(player?.id));
+      const playerIds = [];
       if (!state.team || selectedTeamId !== Number(state.team.id)) {
         matchEntryStatus.textContent = `请先导入${state.side === "a" ? "红队" : "蓝队"}当前选择的队伍。`;
         return;
@@ -1992,6 +2456,23 @@ function initializeRotation(rotation) {
       if (state.substitutionInProgress) {
         matchEntryStatus.textContent = "请等待换人保存完成后再进入比赛。";
         return;
+      }
+      for (const player of state.activePlayers) {
+        if (isLibero(player)) {
+          const replacedPlayer = state.liberoPairs.get(player.id);
+          if (!replacedPlayer) {
+            matchEntryStatus.textContent = state.team.name + "的自由人必须替换一名后排首发球员。";
+            return;
+          }
+          playerIds.push(Number(replacedPlayer.id));
+          liberoSwaps.push({
+            team_side: state.side.toUpperCase(),
+            libero_id: Number(player.id),
+            replaced_player_id: Number(replacedPlayer.id),
+          });
+        } else {
+          playerIds.push(Number(player?.id));
+        }
       }
       if (playerIds.length !== 6 || playerIds.some((playerId) => !Number.isInteger(playerId) || playerId < 1)) {
         matchEntryStatus.textContent = `请为${state.side === "a" ? "红队" : "蓝队"}的六个位置安排场上球员。`;
@@ -2014,6 +2495,7 @@ function initializeRotation(rotation) {
           team_a_id: Number(sides.find((state) => state.side === "a").team.id),
           team_b_id: Number(sides.find((state) => state.side === "b").team.id),
           lineups,
+          libero_swaps: liberoSwaps,
         }),
       });
       const result = await response.json();
