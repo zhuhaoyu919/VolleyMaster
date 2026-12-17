@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import sqlite3
 from pathlib import Path
 
@@ -168,6 +169,16 @@ def _ensure_column(connection, table_name, column_name, column_definition):
         )
 
 
+@contextmanager
+def _managed_connection(database_path):
+    connection = sqlite3.connect(database_path)
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 def ensure_default_match(connection):
     """Create the first match once two teams are available."""
     match_count = connection.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
@@ -186,7 +197,7 @@ def ensure_default_match(connection):
 
 def initialize_database(database_path=DATABASE_PATH):
     """Create the schema and migrate an existing database in place."""
-    with sqlite3.connect(database_path) as connection:
+    with _managed_connection(database_path) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.executescript(
             """
@@ -273,6 +284,24 @@ def initialize_database(database_path=DATABASE_PATH):
             """
         )
 
+        # CREATE TABLE IF NOT EXISTS does not add columns to a database created
+        # by an older version. Keep these additive migrations in sync with the
+        # fields used by app.py and seed_data.py.
+        _ensure_column(
+            connection,
+            "teams",
+            "name",
+            "name TEXT",
+        )
+        _ensure_column(
+            connection,
+            "players",
+            "team_id",
+            "team_id INTEGER REFERENCES teams(id)",
+        )
+        _ensure_column(connection, "players", "name", "name TEXT")
+        _ensure_column(connection, "players", "number", "number INTEGER")
+        _ensure_column(connection, "players", "position", "position TEXT")
         _ensure_column(
             connection,
             "players",
@@ -290,6 +319,40 @@ def initialize_database(database_path=DATABASE_PATH):
             "players",
             "is_bench",
             "is_bench BOOLEAN NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "coaches",
+            "team_id",
+            "team_id INTEGER REFERENCES teams(id)",
+        )
+        _ensure_column(connection, "coaches", "name", "name TEXT")
+        _ensure_column(connection, "rules", "category", "category TEXT")
+        _ensure_column(connection, "rules", "title", "title TEXT")
+        _ensure_column(connection, "rules", "content", "content TEXT")
+        _ensure_column(
+            connection,
+            "matches",
+            "team_a_id",
+            "team_a_id INTEGER",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "team_b_id",
+            "team_b_id INTEGER",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "score_a",
+            "score_a INTEGER DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "matches",
+            "score_b",
+            "score_b INTEGER DEFAULT 0",
         )
         _ensure_column(
             connection,
@@ -390,6 +453,25 @@ def initialize_database(database_path=DATABASE_PATH):
         _ensure_column(
             connection,
             "score_events",
+            "match_id",
+            "match_id INTEGER REFERENCES matches(id) ON DELETE CASCADE",
+        )
+        _ensure_column(connection, "score_events", "team", "team TEXT")
+        _ensure_column(
+            connection,
+            "score_events",
+            "event_type",
+            "event_type TEXT",
+        )
+        _ensure_column(
+            connection,
+            "score_events",
+            "created_at",
+            "created_at TIMESTAMP",
+        )
+        _ensure_column(
+            connection,
+            "score_events",
             "player_id",
             "player_id INTEGER REFERENCES players(id) ON DELETE SET NULL",
         )
@@ -411,6 +493,103 @@ def initialize_database(database_path=DATABASE_PATH):
             "is_exit_score",
             "is_exit_score BOOLEAN NOT NULL DEFAULT 0",
         )
+        _ensure_column(
+            connection,
+            "match_lineups",
+            "match_id",
+            "match_id INTEGER REFERENCES matches(id) ON DELETE CASCADE",
+        )
+        _ensure_column(
+            connection,
+            "match_lineups",
+            "team_side",
+            "team_side TEXT",
+        )
+        _ensure_column(
+            connection,
+            "match_lineups",
+            "position",
+            "position INTEGER",
+        )
+        _ensure_column(
+            connection,
+            "match_lineups",
+            "player_id",
+            "player_id INTEGER REFERENCES players(id) ON DELETE SET NULL",
+        )
+        _ensure_column(
+            connection,
+            "match_lineups",
+            "is_libero",
+            "is_libero BOOLEAN NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "match_id",
+            "match_id INTEGER REFERENCES matches(id) ON DELETE CASCADE",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "team_side",
+            "team_side TEXT",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "set_number",
+            "set_number INTEGER NOT NULL DEFAULT 1",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "libero_id",
+            "libero_id INTEGER REFERENCES players(id) ON DELETE SET NULL",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "replaced_player_id",
+            "replaced_player_id INTEGER REFERENCES players(id) ON DELETE SET NULL",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "action",
+            "action TEXT NOT NULL DEFAULT 'in'",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "rally_number",
+            "rally_number INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "libero_events",
+            "created_at",
+            "created_at TIMESTAMP",
+        )
+
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_players_team_id ON players(team_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_coaches_team_id ON coaches(team_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matches_team_a_id ON matches(team_a_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matches_team_b_id ON matches(team_b_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matches_status_id ON matches(status, id DESC)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_matches_created_at_id ON matches(created_at, id)"
+        )
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_score_events_player_event
@@ -419,6 +598,12 @@ def initialize_database(database_path=DATABASE_PATH):
         )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_score_events_match_id ON score_events(match_id)"
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_score_events_match_history
+            ON score_events (match_id, created_at, id)
+            """
         )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_libero_events_match_id ON libero_events(match_id)"
@@ -454,6 +639,12 @@ def initialize_database(database_path=DATABASE_PATH):
             """
         )
         connection.execute(
+            "UPDATE score_events SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"
+        )
+        connection.execute(
+            "UPDATE libero_events SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"
+        )
+        connection.execute(
             """
             CREATE TRIGGER IF NOT EXISTS trg_matches_created_at
             AFTER INSERT ON matches
@@ -461,6 +652,32 @@ def initialize_database(database_path=DATABASE_PATH):
             WHEN NEW.created_at IS NULL
             BEGIN
                 UPDATE matches
+                SET created_at = CURRENT_TIMESTAMP
+                WHERE id = NEW.id;
+            END
+            """
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_score_events_created_at
+            AFTER INSERT ON score_events
+            FOR EACH ROW
+            WHEN NEW.created_at IS NULL
+            BEGIN
+                UPDATE score_events
+                SET created_at = CURRENT_TIMESTAMP
+                WHERE id = NEW.id;
+            END
+            """
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS trg_libero_events_created_at
+            AFTER INSERT ON libero_events
+            FOR EACH ROW
+            WHEN NEW.created_at IS NULL
+            BEGIN
+                UPDATE libero_events
                 SET created_at = CURRENT_TIMESTAMP
                 WHERE id = NEW.id;
             END

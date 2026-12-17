@@ -4,6 +4,7 @@ from pathlib import Path
 
 
 DATABASE_PATH = Path(__file__).with_name("database.db")
+RANDOM_SEED = 20261217
 TEAM_NAMES = (
     "Falcons (Radar Demo)",
     "Spikers (Radar Demo)",
@@ -135,9 +136,40 @@ def require_schema(connection):
             "current_set",
             "status",
             "current_server",
+            "server_player_id",
             "timer_seconds",
+            "lineup_locked",
         },
-        "score_events": {"id", "match_id", "team", "event_type", "player_id"},
+        "score_events": {
+            "id",
+            "match_id",
+            "team",
+            "event_type",
+            "created_at",
+            "player_id",
+            "server_player_id",
+            "service_round",
+            "is_exit_score",
+        },
+        "match_lineups": {
+            "id",
+            "match_id",
+            "team_side",
+            "position",
+            "player_id",
+            "is_libero",
+        },
+        "libero_events": {
+            "id",
+            "match_id",
+            "team_side",
+            "set_number",
+            "libero_id",
+            "replaced_player_id",
+            "action",
+            "rally_number",
+            "created_at",
+        },
     }
 
     for table_name, expected_columns in required_columns.items():
@@ -192,11 +224,64 @@ def clear_previous_seed(connection):
             f"DELETE FROM score_events WHERE match_id IN ({match_placeholders})",
             match_ids,
         )
+        connection.execute(
+            f"DELETE FROM match_lineups WHERE match_id IN ({match_placeholders})",
+            match_ids,
+        )
+        connection.execute(
+            f"DELETE FROM libero_events WHERE match_id IN ({match_placeholders})",
+            match_ids,
+        )
+
     if player_ids:
         player_placeholders = ", ".join("?" for _ in player_ids)
         connection.execute(
-            f"DELETE FROM score_events WHERE player_id IN ({player_placeholders})",
+            f"""
+            UPDATE score_events
+            SET player_id = NULL
+            WHERE player_id IN ({player_placeholders})
+            """,
             player_ids,
+        )
+        connection.execute(
+            f"""
+            UPDATE matches
+            SET server_player_id = NULL
+            WHERE server_player_id IN ({player_placeholders})
+            """,
+            player_ids,
+        )
+        connection.execute(
+            f"""
+            UPDATE score_events
+            SET server_player_id = NULL
+            WHERE server_player_id IN ({player_placeholders})
+            """,
+            player_ids,
+        )
+        connection.execute(
+            f"""
+            UPDATE match_lineups
+            SET player_id = NULL
+            WHERE player_id IN ({player_placeholders})
+            """,
+            player_ids,
+        )
+        connection.execute(
+            f"""
+            UPDATE libero_events
+            SET libero_id = CASE
+                    WHEN libero_id IN ({player_placeholders}) THEN NULL
+                    ELSE libero_id
+                END,
+                replaced_player_id = CASE
+                    WHEN replaced_player_id IN ({player_placeholders}) THEN NULL
+                    ELSE replaced_player_id
+                END
+            WHERE libero_id IN ({player_placeholders})
+               OR replaced_player_id IN ({player_placeholders})
+            """,
+            (*player_ids, *player_ids, *player_ids, *player_ids),
         )
 
     connection.execute(
@@ -253,6 +338,9 @@ def create_rosters(connection, team_ids):
                 {
                     "id": cursor.lastrowid,
                     "position": position,
+                    "number": player_index + 1,
+                    "is_bench": is_bench,
+                    "is_libero": is_libero,
                 }
             )
         team_players[team_id] = players
@@ -283,9 +371,10 @@ def create_matches(connection, team_ids):
                 current_set,
                 status,
                 current_server,
-                timer_seconds
+                timer_seconds,
+                lineup_locked
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 team_ids[TEAM_NAMES[team_a_index]],
@@ -298,6 +387,7 @@ def create_matches(connection, team_ids):
                 "finished",
                 "A",
                 0,
+                1,
             ),
         )
         match_ids.append(
@@ -308,6 +398,86 @@ def create_matches(connection, team_ids):
             )
         )
     return match_ids
+
+
+def create_match_lineups(connection, match_ids, team_players):
+    lineup_count = 0
+    for match_id, team_a_id, team_b_id in match_ids:
+        for team_side, team_id in (("A", team_a_id), ("B", team_b_id)):
+            starters = [
+                player
+                for player in team_players[team_id]
+                if not player["is_bench"] and not player["is_libero"]
+            ]
+            connection.executemany(
+                """
+                INSERT INTO match_lineups (
+                    match_id, team_side, position, player_id, is_libero
+                )
+                VALUES (?, ?, ?, ?, 0)
+                """,
+                (
+                    (match_id, team_side, position, player["id"])
+                    for position, player in enumerate(starters, start=1)
+                ),
+            )
+            lineup_count += len(starters)
+    return lineup_count
+
+
+def create_libero_events(connection, match_ids, team_players):
+    libero_event_rows = []
+    for match_id, team_a_id, team_b_id in match_ids:
+        for team_index, (team_side, team_id) in enumerate(
+            (("A", team_a_id), ("B", team_b_id))
+        ):
+            players = team_players[team_id]
+            libero = next(player for player in players if player["is_libero"])
+            replaced_player = next(
+                player
+                for player in players
+                if player["position"] == "Outside Hitter" and not player["is_bench"]
+            )
+            set_number = team_index + 1
+            libero_event_rows.extend(
+                (
+                    (
+                        match_id,
+                        team_side,
+                        set_number,
+                        libero["id"],
+                        replaced_player["id"],
+                        "in",
+                        8,
+                    ),
+                    (
+                        match_id,
+                        team_side,
+                        set_number,
+                        libero["id"],
+                        replaced_player["id"],
+                        "out",
+                        15,
+                    ),
+                )
+            )
+
+    connection.executemany(
+        """
+        INSERT INTO libero_events (
+            match_id,
+            team_side,
+            set_number,
+            libero_id,
+            replaced_player_id,
+            action,
+            rally_number
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        libero_event_rows,
+    )
+    return len(libero_event_rows)
 
 
 def create_score_events(connection, match_ids, team_players, randomizer):
@@ -391,11 +561,13 @@ def seed_database():
         }
         team_players = create_rosters(connection, team_ids)
         match_ids = create_matches(connection, team_ids)
+        lineup_count = create_match_lineups(connection, match_ids, team_players)
+        libero_event_count = create_libero_events(connection, match_ids, team_players)
         score_event_count = create_score_events(
             connection,
             match_ids,
             team_players,
-            random.Random(),
+            random.Random(RANDOM_SEED),
         )
         connection.commit()
     except Exception:
@@ -407,7 +579,9 @@ def seed_database():
     print(
         "✅ 测试数据填充成功，共生成 "
         f"{len(TEAM_NAMES)} 支球队，{len(TEAM_NAMES) * len(ROSTER)} 名球员，"
-        f"{score_event_count} 条得分记录"
+        f"{len(match_ids)} 场比赛，{score_event_count} 条得分记录，"
+        f"{lineup_count} 条首发阵容，{libero_event_count} 条自由人记录。"
+        "重复运行会先替换同名演示球队及其数据。"
     )
 
 

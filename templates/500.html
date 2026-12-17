@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+
+{% block title %}Server error | VolleyMaster{% endblock %}
+
+{% block content %}
+<section class="page-panel error-page" aria-labelledby="error-title">
+  <p class="eyebrow mb-2">ERROR 500</p>
+  <h1 class="h2 fw-bold mb-2" id="error-title">服务暂时出错</h1>
+  <p class="error-page-description mb-4">请求暂时无法完成，请稍后重试或打开其他页面。</p>
+  <nav class="error-page-actions" aria-label="常用页面">
+    <a class="btn btn-primary" href="{{ url_for('index') }}">返回首页</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('scoreboard') }}">去计分板</a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('history') }}">去历史记录</a>
+  </nav>
+</section>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+
+{% block title %}Page not found | VolleyMaster{% endblock %}
+
+{% block content %}
+<section class="page-panel error-page" aria-labelledby="error-title">
+  <p class="eyebrow mb-2">ERROR 404</p>
+  <h1 class="h2 fw-bold mb-2" id="error-title">页面没有找到</h1>
+  <p class="error-page-description mb-4">这个地址无效，或对应的记录已经不存在。</p>
+  <nav class="error-page-actions" aria-label="常用页面">
+    <a class="btn btn-primary" href="{{ url_for('index') }}">返回首页</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('scoreboard') }}">去计分板</a>
+    <a class="btn btn-outline-secondary" href="{{ url_for('history') }}">去历史记录</a>
+  </nav>
+</section>
+{% endblock %}

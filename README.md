@@ -45,7 +45,7 @@ A regular set is won at 25 points with a lead of at least two. The third set use
 
 - Import two team rosters into the court view and assign six players to each side.
 - Rotate lineups clockwise, swap court positions, and substitute bench players.
-- Mark liberos in team rosters, use the libero control panel to track back-row replacements, and record libero changes with the match.
+- Mark liberos in team rosters and use the libero controls to track eligible back-row replacements. The system checks that liberos stay out of the front row and do not serve, and it tracks the returning player and rally interval for each replacement.
 - Lock the starting lineup and enter the corresponding scoreboard match.
 
 ### Rules reference
@@ -76,11 +76,12 @@ A regular set is won at 25 points with a lead of at least two. The third set use
 | Dictionary-backed rule index | Startup code caches rule rows and maps unique one-character and adjacent two-character search grams to sets of rule IDs. Search intersects those postings, then checks the full query against candidate titles, content, and categories. Queries containing SQL wildcard characters use parameterized SQLite `LIKE` searches. |
 | SQLite joins and indexes | Match history joins matches, team names, and event rows. Player reports join players to teams and aggregate events. Indexes cover event lookup by player and event type, events by match, lineup rows by match and side/position, and libero events by match and team/set. |
 | Parameterized SQL | User-provided values are passed through SQLite `?` placeholders. This separates values from SQL syntax and reduces SQL injection risk. |
-| Fetch API | The browser uses `fetch()` to update scores, timers, lineups, substitutions, and match details through Flask JSON endpoints. |
+| Fetch API and DOM | The browser uses `fetch()` to update scores, timers, lineups, substitutions, and match details through Flask JSON endpoints, then updates visible state and status messages through the DOM. |
 | Web Audio API | The scoreboard synthesizes point and game-point tones in the browser without audio files. |
 | Chart.js | Radar charts show player event totals. A line chart shows a match's recorded score-event trend. |
 | Service Worker and Cache API | The worker caches the application shell, visited pages, and selected resources. Navigation is network-first with cached-page fallback. |
 | canvas-confetti | The scoreboard loads the locally bundled canvas-confetti 1.9.3 script when a match ends. |
+| `unittest` | `tests/test_core.py` contains eight tests for scoring rules, rotations, libero restrictions, win-probability behavior, and JSON endpoints. The tests use a disposable SQLite database. |
 
 The win-probability display is an explainable heuristic, not a trained model. It converts the point margin and a small serving-team adjustment into a logistic probability, then displays the result rounded between 1% and 99%.
 
@@ -109,12 +110,14 @@ The only Python package in `requirements.txt` is `Flask>=3.0,<4.0`. SQLite and t
 | `players` | Team roster, player number and position, captain/libero flags, and starter/substitute status. | `team_id` references `teams.id`. |
 | `coaches` | Coach names assigned to teams. | `team_id` references `teams.id`. |
 | `rules` | Rule category, title, and text used by search and the PDF reference page. | None declared. |
-| `matches` | Team A and B IDs, points, set totals, current set, status, timer, current server, service streak, exit scores, rotation counts, and lineup-lock state. | `team_a_id` and `team_b_id` associate the participating teams in application queries. The current schema does not declare foreign-key constraints for these two columns. |
+| `matches` | Team A and B IDs, points, set totals, current set, status, timer, current server and server player, service streak, exit scores, rotation counts, and lineup-lock state. | `server_player_id` references `players.id` with `ON DELETE SET NULL`. `team_a_id` and `team_b_id` associate the participating teams in application queries, but the current schema does not declare foreign-key constraints for these two columns. |
 | `score_events` | Match event type and side, timestamp, player and server IDs, service round, and exit-score flag. | `match_id` references `matches.id`; `player_id` and `server_player_id` reference `players.id` and become `NULL` if those players are deleted. |
 | `match_lineups` | The locked starting player for each of six positions on each match side, with a libero flag. | `match_id` references `matches.id` with `ON DELETE CASCADE`; `player_id` references `players.id` with `ON DELETE SET NULL`. A match side cannot repeat a position or player. |
 | `libero_events` | Match side, set, libero, replaced player, in/out action, rally number, and timestamp. | `match_id` references `matches.id` with `ON DELETE CASCADE`; `libero_id` and `replaced_player_id` reference `players.id` with `ON DELETE SET NULL`. |
 
-The application enables SQLite foreign-key checks on its database connections. The schema also creates indexes for player/event statistics, match event retrieval, lineup lookup by match and side, and libero-event lookup by match, team, and set.
+The application enables SQLite foreign-key checks on its database connections. The schema creates indexes for roster lookups, match team/status/date queries, player and match event queries, lineup lookup by match and side, and libero-event lookup by match, team, and set.
+
+When migrating an older database, `init_db.py` adds missing application columns. A match with no `created_at` value inherits the earliest timestamp among its score events, or the current time if it has none. Missing timestamps on score and libero events are set to the current time. Insert triggers fill a timestamp when a future match or event is added without one. The initializer also adds built-in rules and creates a zero-score match when at least two teams exist and no match has been recorded.
 
 ## Application Structure
 
@@ -123,6 +126,7 @@ VolleyMaster/
 ├── app.py                         # Flask pages, JSON endpoints, scoring, history, and rule search
 ├── init_db.py                     # Database creation, migrations, indexes, rule seeds, default match
 ├── seed_data.py                   # Synthetic demo teams, rosters, matches, and player events
+├── reset_demo.py                  # Migrate schema and replace the synthetic demo records
 ├── requirements.txt               # Python package requirements
 ├── README.md                       # Project documentation
 ├── .gitignore                      # Local environments, databases, and generated files
@@ -139,6 +143,8 @@ VolleyMaster/
 │   ├── style.css                   # Theme, layout, responsive design, and animations
 │   ├── sw.js                       # App-shell, page, and resource caching
 │   └── court-bg.jpg                # Court artwork
+├── tests/
+│   └── test_core.py                # Eight standard-library regression tests
 └── templates/
     ├── index.html                  # Home and first-visit overview
     ├── layout.html                 # Shared navigation, theme, CDN assets, and worker setup
@@ -149,7 +155,9 @@ VolleyMaster/
     ├── rules.html                  # Rule search and pagination
     ├── stats.html                  # Player report and radar chart
     ├── history.html                # Match history list
-    └── history_detail.html         # Match detail, event list, trend chart, and CSV link
+    ├── history_detail.html         # Match detail, event list, trend chart, and CSV link
+    ├── 404.html                    # Friendly page for missing routes and records
+    └── 500.html                    # Friendly page for unexpected server errors
 ```
 
 `database.db` is created by the initialization command and is not a source file. The project `.gitignore` already excludes `venv/`, `.venv/`, `__pycache__/`, Python bytecode, `*.db`, and `*.sqlite3`.
@@ -213,6 +221,14 @@ python -m pip install -r requirements.txt
 
 ### 3. Initialize the database and add demo data
 
+For a one-command setup, create or migrate the database and rebuild the demo records with:
+
+```bash
+python reset_demo.py
+```
+
+To run each step separately, use:
+
 ```bash
 python init_db.py
 python seed_data.py
@@ -220,7 +236,9 @@ python seed_data.py
 
 `init_db.py` creates or migrates `database.db`, inserts the built-in rules, and creates an initial match if the database has at least two teams and no matches. The application also calls the database initializer when `app.py` is imported.
 
-`seed_data.py` creates five named demo teams, 12 players and one coach per team, four finished sample matches, and randomized player event rows for the radar and history pages. The event count varies between runs. Re-running the script first removes and recreates those five named demo teams and their related rosters, coaches, matches, and event records. It does not create saved lineup snapshots for the sample matches. The sample player events are synthetic demo data, not official rally-by-rally records.
+`seed_data.py` creates five named demo teams, 12 players and one coach per team, four finished sample matches, saved six-player lineups, libero substitutions, and synthetic player event rows for the radar and history pages. Re-running the script first removes and recreates those five named demo teams and their related rosters, coaches, matches, lineup snapshots, libero records, and score events. The generated player statistics are repeatable. The sample events are synthetic demo data, not official rally-by-rally records.
+
+The same `python reset_demo.py` command can rebuild the schema and demo data later. It preserves records unrelated to the five named demo teams. A fixed random seed makes the generated player statistics repeatable.
 
 ### 4. Start Flask
 
@@ -230,12 +248,20 @@ python app.py
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000) on the computer running the server. The database file is stored beside the Python files.
 
+### 5. Run the unit tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The expected result is eight passing tests. The suite covers set and match scoring, clockwise rotation, libero serving and position rules, libero replacement timing, win-probability bounds, score/history API responses, and prevention of negative scores.
+
 ### Show the app on another device on your local network
 
-For a classroom or local-network demo, change the `app.run(...)` call at the bottom of `app.py` to:
+For a classroom or local-network demo, add a host address to the `app.run(...)` call at the bottom of `app.py`:
 
 ```python
-app.run(host='0.0.0.0')
+app.run(host="0.0.0.0", debug=True)
 ```
 
 Restart the server, find the host computer's LAN IP address, then open `http://<LAN-IP>:5000` on a device connected to the same network. The host firewall must allow the connection.
@@ -244,10 +270,14 @@ Restart the server, find the host computer's LAN IP address, then open `http://<
 
 1. **History and trend chart** — Open `/history`, select one of the sample matches, review the recorded events and trend chart, then use **Export CSV**.
 2. **Player radar chart** — Open `/teams`, select a demo team, and open a player's report. The seeded player events populate the spike, serve, block, defense, and error totals.
-3. **Rotation and service order** — Open `/rotation`, import teams, arrange six non-libero starters per side, and lock the starting lineup. The scoreboard then shows the server, service round, streak, exit scores, and any position-check warning.
+3. **Rotation, libero, and service order** — Open `/rotation`, import teams, arrange six starters per side, and lock the lineup. Use the libero controls to try a front-row replacement and to record a legal back-row replacement and return. The scoreboard shows the serving player, service round, streak, exit scores, and any non-blocking position-check warning.
 4. **3D score animation and keyboard input** — Open `/scoreboard` and award a point with the on-screen controls or `A` and `L`. The changing numeral flips vertically when reduced motion is not enabled. Press `Space` to toggle the match timer.
 5. **Victory celebration** — Finish a match by winning two sets. Regular sets require 25 points and a two-point lead. The third set, if played, requires 15 points and a two-point lead. The confetti sequence runs when the second set is won.
 6. **Clear an old Service Worker cache** — In Chrome or Edge, open DevTools, go to **Application → Service Workers**, select **Unregister**, then open **Application → Storage** and choose **Clear site data**. Reload the page. You can also enable **Update on reload** in the Service Workers panel while developing.
+
+## Error Handling
+
+Unknown pages and records return a friendly 404 page, and unexpected page errors return a 500 page. Requests under `/api/` receive JSON error responses with the matching HTTP status. Empty history and missing lineups or libero records display empty-state messages. Player reports with no recorded events explain that more data is needed, and zero event totals remain valid chart values.
 
 ## CS50 Academic Honesty
 

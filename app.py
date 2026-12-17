@@ -27,6 +27,7 @@ app.config["SECRET_KEY"] = os.environ.get(
     "FLASK_SECRET_KEY",
     "volleyballmaster-local-development-key",
 )
+app.config["PROPAGATE_EXCEPTIONS"] = False
 RULES_DIRECTORY = Path(__file__).with_name("rules")
 RULES_PDF_FILENAME = "FIVB-Volleyball_Rules2025_2028-EN-v05.pdf"
 UNDO_HISTORY_LIMIT = 50
@@ -43,6 +44,22 @@ def get_db_connection():
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
+
+
+@app.errorhandler(404)
+def handle_not_found(error):
+    if request.path.startswith("/api/"):
+        return jsonify(error="The requested resource was not found."), 404
+    return render_template("404.html"), 404
+
+
+@app.errorhandler(500)
+def handle_internal_error(error):
+    if request.path.startswith("/api/"):
+        return jsonify(
+            error="An unexpected server error occurred. Please try again."
+        ), 500
+    return render_template("500.html"), 500
 
 
 @app.route("/sw.js")
@@ -66,6 +83,83 @@ def calculate_win_probability(score_a, score_b, current_server):
     red_probability = 1 / (1 + exp(-log_odds))
     red_percent = max(1, min(99, round(red_probability * 100)))
     return {"a": red_percent, "b": 100 - red_percent}
+
+
+def set_winner_for_score(score_a, score_b, current_set):
+    """Return the side that has won the current set, if either has."""
+    target_score = 15 if current_set == 3 else 25
+    if score_a >= target_score and score_a - score_b >= 2:
+        return "a"
+    if score_b >= target_score and score_b - score_a >= 2:
+        return "b"
+    return None
+
+
+def evaluate_set_result(score_a, score_b, current_set, sets_a, sets_b):
+    """Summarize a completed set and whether it wins a best-of-three match."""
+    winner = set_winner_for_score(score_a, score_b, current_set)
+    if winner is None:
+        return None
+
+    next_sets_a = sets_a + (winner == "a")
+    next_sets_b = sets_b + (winner == "b")
+    return {
+        "winner": winner,
+        "sets_a": next_sets_a,
+        "sets_b": next_sets_b,
+        "match_won": next_sets_a >= 2 or next_sets_b >= 2,
+    }
+
+
+def libero_position_violation(current_position, is_serving_team=False):
+    """Describe an illegal libero position for the team's current service state."""
+    if current_position in {2, 3, 4}:
+        return "自由人只能在后排（1、5、6号位）活动"
+    if current_position not in {1, 5, 6}:
+        return "自由人站位无效"
+    if current_position == 1 and is_serving_team:
+        return "自由人不能发球"
+    return None
+
+
+def libero_substitution_violation(
+    action,
+    current_position,
+    is_serving_team,
+    libero_id,
+    replaced_player_id,
+    active_replacements,
+    rally_count,
+    previous_rally_number,
+):
+    """Return the error message and status for an illegal libero substitution."""
+    if action == "in":
+        position_violation = libero_position_violation(
+            current_position,
+            is_serving_team,
+        )
+        if position_violation:
+            return position_violation, 400
+        if replaced_player_id in active_replacements:
+            return "This player is already replaced by a libero", 409
+        if any(
+            replacement["libero_id"] == libero_id
+            for replacement in active_replacements.values()
+        ):
+            return "This libero is already on court", 409
+        if active_replacements:
+            return "Only one libero may be on court for a team", 409
+    else:
+        active_replacement = active_replacements.get(replaced_player_id)
+        if active_replacement is None or active_replacement["libero_id"] != libero_id:
+            return "Only the replaced player may replace this libero", 409
+
+    if (
+        previous_rally_number is not None
+        and rally_count <= previous_rally_number
+    ):
+        return "两次自由人替换之间须完成至少一个比赛回合", 409
+    return None
 
 
 def snapshot_match_state(match):
@@ -338,12 +432,13 @@ def build_libero_state(connection, match, team_names=None):
             libero["replaced_player_id"] = player["replaced_player_id"]
             libero["replaced_player_name"] = player["replaced_player_name"]
             libero["replaced_player_number"] = player["replaced_player_number"]
-            if player["current_position"] in {2, 3, 4}:
+            position_violation = libero_position_violation(
+                player["current_position"],
+                side == (match["current_server"] or "A"),
+            )
+            if position_violation and player["current_position"] in {2, 3, 4}:
                 front_row_libero_positions.append(player["current_position"])
-            if (
-                side == (match["current_server"] or "A")
-                and player["current_position"] == 1
-            ):
+            elif position_violation == "自由人不能发球":
                 serving_libero = True
 
         replacement_count = sum(
@@ -619,9 +714,14 @@ def index():
 
 @app.route("/scoreboard")
 def scoreboard():
-    requested_match_id = request.args.get("match_id", type=int)
-    if requested_match_id is not None and requested_match_id < 1:
-        requested_match_id = None
+    requested_match_id = None
+    if "match_id" in request.args:
+        try:
+            requested_match_id = int(request.args["match_id"])
+        except (TypeError, ValueError):
+            abort(404)
+        if requested_match_id < 1:
+            abort(404)
 
     connection = get_db_connection()
     try:
@@ -662,6 +762,9 @@ def scoreboard():
         ).fetchone()
     finally:
         connection.close()
+
+    if requested_match_id is not None and match is None:
+        abort(404)
 
     win_probability = (
         calculate_win_probability(
@@ -780,37 +883,11 @@ def match_libero_swap(match_id):
                 starting_position,
                 match[f"rotation_count_{team_side.lower()}"] or 0,
             )
-            if action == "in" and current_position not in {1, 5, 6}:
-                connection.rollback()
-                return jsonify(
-                    error="自由人只能替换后排球员（1、5、6号位）",
-                    warning="自由人只能替换后排球员（1、5、6号位）",
-                ), 400
-
             active_replacements = get_active_libero_replacements(
                 connection,
                 match,
                 team_side,
             )
-            if action == "in":
-                if replaced_player_id in active_replacements:
-                    connection.rollback()
-                    return jsonify(error="This player is already replaced by a libero"), 409
-                if any(
-                    replacement["libero_id"] == libero_id
-                    for replacement in active_replacements.values()
-                ):
-                    connection.rollback()
-                    return jsonify(error="This libero is already on court"), 409
-                if active_replacements:
-                    connection.rollback()
-                    return jsonify(error="Only one libero may be on court for a team"), 409
-            else:
-                active_replacement = active_replacements.get(replaced_player_id)
-                if active_replacement is None or active_replacement["libero_id"] != libero_id:
-                    connection.rollback()
-                    return jsonify(error="Only the replaced player may replace this libero"), 409
-
             previous_event = connection.execute(
                 """
                 SELECT rally_number
@@ -821,12 +898,24 @@ def match_libero_swap(match_id):
                 """,
                 (match_id, team_side, match["current_set"] or 1),
             ).fetchone()
-            if (
-                previous_event is not None
-                and (match["rally_count"] or 0) <= previous_event["rally_number"]
-            ):
+            violation = libero_substitution_violation(
+                action=action,
+                current_position=current_position,
+                is_serving_team=team_side == (match["current_server"] or "A"),
+                libero_id=libero_id,
+                replaced_player_id=replaced_player_id,
+                active_replacements=active_replacements,
+                rally_count=match["rally_count"] or 0,
+                previous_rally_number=(
+                    previous_event["rally_number"]
+                    if previous_event is not None
+                    else None
+                ),
+            )
+            if violation:
                 connection.rollback()
-                return jsonify(error="两次自由人替换之间须完成至少一个比赛回合"), 409
+                message, status_code = violation
+                return jsonify(error=message, warning=message), status_code
 
             connection.execute(
                 """
@@ -967,7 +1056,7 @@ def update_score():
 
             if player_id is not None:
                 player = connection.execute(
-                    "SELECT id, team_id FROM players WHERE id = ?",
+                    "SELECT id, team_id, position, is_libero FROM players WHERE id = ?",
                     (player_id,),
                 ).fetchone()
                 if player is None:
@@ -979,6 +1068,22 @@ def update_score():
                 if player["team_id"] != expected_team_id:
                     connection.rollback()
                     return jsonify(error="Player does not belong to the team for this event"), 400
+                if player_event_type == "serve_score" and is_libero_player(player):
+                    connection.rollback()
+                    return jsonify(error="A libero cannot serve"), 400
+
+            if (
+                action == "increment"
+                and team.upper() == (match["current_server"] or "A")
+                and match["server_player_id"] is not None
+            ):
+                serving_player = connection.execute(
+                    "SELECT position, is_libero FROM players WHERE id = ?",
+                    (match["server_player_id"],),
+                ).fetchone()
+                if serving_player is not None and is_libero_player(serving_player):
+                    connection.rollback()
+                    return jsonify(error="A libero cannot serve"), 409
 
             previous_state = snapshot_match_state(match)
             score_a = previous_state["score_a"]
@@ -1092,6 +1197,17 @@ def update_score():
             ).fetchone()
             service_state = build_service_state(connection, updated_match)
             libero_state = build_libero_state(connection, updated_match)
+            set_result = (
+                evaluate_set_result(
+                    score_a,
+                    score_b,
+                    previous_state["current_set"],
+                    previous_state["sets_a"],
+                    previous_state["sets_b"],
+                )
+                if action == "increment"
+                else None
+            )
             position_warning = service_state["warning"]
             connection.commit()
             if (score_a, score_b) != (previous_state["score_a"], previous_state["score_b"]):
@@ -1122,6 +1238,7 @@ def update_score():
         warning=position_warning,
         status=status,
         tech_timeout=tech_timeout,
+        set_result=set_result,
         win_probability=calculate_win_probability(score_a, score_b, current_server),
         can_undo=can_undo,
     )
@@ -2219,17 +2336,21 @@ def rules_pdf():
 def teams():
     if request.method == "POST":
         team_name = request.form.get("name", "").strip()
-        if team_name:
-            connection = get_db_connection()
-            try:
-                connection.execute(
-                    "INSERT INTO teams (name) VALUES (?)",
-                    (team_name,),
-                )
-                ensure_default_match(connection)
-                connection.commit()
-            finally:
-                connection.close()
+        if not team_name:
+            flash("Please enter a team name.", "danger")
+            return redirect(url_for("teams"))
+
+        connection = get_db_connection()
+        try:
+            connection.execute(
+                "INSERT INTO teams (name) VALUES (?)",
+                (team_name,),
+            )
+            ensure_default_match(connection)
+            connection.commit()
+        finally:
+            connection.close()
+        flash("Team added.", "success")
         return redirect(url_for("teams"))
 
     connection = get_db_connection()
@@ -2485,7 +2606,7 @@ def lock_match_lineup(match_id):
         side = libero_swap.get("team_side")
         libero_id = libero_swap.get("libero_id")
         replaced_player_id = libero_swap.get("replaced_player_id")
-        if side not in {"A", "B"}:
+        if not isinstance(side, str) or side not in {"A", "B"}:
             return jsonify(error="Each libero swap needs team_side 'A' or 'B'"), 400
         if any(
             type(value) is not int or value < 1
@@ -2764,12 +2885,21 @@ def team_detail(team_id):
             connection.execute("BEGIN IMMEDIATE")
             if request.form.get("entity") == "coach":
                 coach_name = request.form.get("name", "").strip()
-                if coach_name:
-                    connection.execute(
-                        "INSERT INTO coaches (team_id, name) VALUES (?, ?)",
-                        (team_id, coach_name),
-                    )
-                    connection.commit()
+                if not coach_name:
+                    flash("Please enter a coach name.", "danger")
+                    connection.rollback()
+                    return redirect(url_for("team_detail", team_id=team_id))
+                connection.execute(
+                    "INSERT INTO coaches (team_id, name) VALUES (?, ?)",
+                    (team_id, coach_name),
+                )
+                connection.commit()
+                flash("Coach added.", "success")
+                return redirect(url_for("team_detail", team_id=team_id))
+
+            if request.form.get("entity") not in {None, "", "player"}:
+                flash("Choose a valid roster item to add.", "danger")
+                connection.rollback()
                 return redirect(url_for("team_detail", team_id=team_id))
 
             player_name = request.form.get("name", "").strip()
@@ -2780,7 +2910,21 @@ def team_detail(team_id):
             except (TypeError, ValueError):
                 player_number = None
 
-            if player_name and player_number is not None and player_number >= 0 and position:
+            if not player_name:
+                flash("Please enter a player name.", "danger")
+            elif player_number is None or player_number < 0:
+                flash("Enter a valid non-negative player number.", "danger")
+            elif position not in {
+                "Outside Hitter",
+                "Middle Blocker",
+                "Setter",
+                "Opposite",
+                "Libero",
+            }:
+                flash("Please choose a player position.", "danger")
+            elif request.form.get("is_bench", "") not in {"", "1"}:
+                flash("Choose a valid roster status.", "danger")
+            else:
                 is_bench = request.form.get("is_bench") == "1"
                 existing_player = connection.execute(
                     """
@@ -2810,6 +2954,10 @@ def team_detail(team_id):
                         (team_id, player_name, player_number, position, int(is_bench)),
                     )
                     connection.commit()
+                    flash("Player added.", "success")
+
+            if connection.in_transaction:
+                connection.rollback()
 
             return redirect(url_for("team_detail", team_id=team_id))
 

@@ -1480,22 +1480,16 @@ function initializeScoreboard(scoreboard) {
             playDoubleBeep(520, 780);
           }
         }
-        let setWinner = null;
-        if (action === "increment") {
-          const setTarget = nextState.current_set === 3 ? 15 : 25;
-          if (nextState.score_a >= setTarget && nextState.score_a - nextState.score_b >= 2) {
-            setWinner = "a";
-          } else if (nextState.score_b >= setTarget && nextState.score_b - nextState.score_a >= 2) {
-            setWinner = "b";
-          }
-        }
+        const setResult = result.set_result;
+        const setWinner = setResult?.winner || null;
 
         if (setWinner) {
           const winnerName = scoreboard.querySelector(`[data-team-panel="${setWinner.toUpperCase()}"]`).dataset.teamName;
-          nextState[`sets_${setWinner}`] += 1;
+          nextState.sets_a = setResult.sets_a;
+          nextState.sets_b = setResult.sets_b;
           nextState.score_a = 0;
           nextState.score_b = 0;
-          const matchWon = nextState.sets_a >= 2 || nextState.sets_b >= 2;
+          const matchWon = setResult.match_won;
           nextState.status = matchWon ? "finished" : "live";
           if (!matchWon) {
             nextState.current_set += 1;
@@ -1802,6 +1796,7 @@ function initializeMatchTimer(scoreboard, matchId, timerEndpoint) {
 async function initializePlayerStats(statsPage) {
   const status = statsPage.querySelector("[data-stats-status]");
   const canvas = statsPage.querySelector("[data-player-radar]");
+  const emptyState = statsPage.querySelector("[data-stats-empty]");
   const endpoint = statsPage.dataset.statsEndpoint;
   const statValues = statsPage.querySelectorAll("[data-stat-value]");
 
@@ -1814,13 +1809,17 @@ async function initializePlayerStats(statsPage) {
       throw new Error(result.error || "无法加载球员统计数据。");
     }
 
-    const stats = result.stats;
+    const stats = result.stats || {};
+    const numericValue = (value) => {
+      const parsedValue = Number(value);
+      return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : 0;
+    };
     const chartValues = [
-      Number(stats.spike_scores) || 0,
-      Number(stats.serve_scores) || 0,
-      Number(stats.block_scores) || 0,
-      Number(stats.defense_saves) || 0,
-      Number(stats.errors) || 0,
+      numericValue(stats.spike_scores),
+      numericValue(stats.serve_scores),
+      numericValue(stats.block_scores),
+      numericValue(stats.defense_saves),
+      numericValue(stats.errors),
     ];
     const valuesByKey = {
       spike_scores: chartValues[0],
@@ -1834,6 +1833,15 @@ async function initializePlayerStats(statsPage) {
       valueElement.textContent = String(valuesByKey[valueElement.dataset.statValue] ?? 0);
     });
 
+    if (chartValues.every((value) => value === 0)) {
+      canvas.hidden = true;
+      emptyState.hidden = false;
+      status.textContent = "暂无足够数据";
+      return;
+    }
+
+    canvas.hidden = false;
+    emptyState.hidden = true;
     if (typeof window.Chart !== "function") {
       throw new Error("Chart.js 未能加载，请检查网络连接后刷新页面。");
     }

@@ -67,7 +67,11 @@
   {% else %}
   <div class="history-card history-empty-state">
     <h2 class="h5 mb-2">No matches yet</h2>
-    <p class="mb-0">Matches will appear here after they are recorded.</p>
+    <p class="mb-3">Matches will appear here after they are recorded.</p>
+    <div class="error-page-actions justify-content-center">
+      <a class="btn btn-primary" href="{{ url_for('scoreboard') }}">Open scoreboard</a>
+      <a class="btn btn-outline-secondary" href="{{ url_for('teams') }}">Manage teams</a>
+    </div>
   </div>
   {% endif %}
 </section>
