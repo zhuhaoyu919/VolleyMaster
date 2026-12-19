@@ -1,0 +1,3099 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1115">
+  <title>VolleyMaster · PechaKucha Demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1115;
+      --surface: #10191f;
+      --surface-raised: #151f26;
+      --surface-high: #1b2931;
+      --text: #eef5f5;
+      --text-muted: #b0c0c6;
+      --text-subtle: #93a6ad;
+      --accent-cyan: #4bd3d9;
+      --accent-red: #ff777b;
+      --accent-blue: #78a9ff;
+      --accent-yellow: #f1bc54;
+      --border: #30414a;
+      --border-strong: #455a64;
+      --glass: rgb(16 25 31 / 0.84);
+      --glass-border: rgb(75 211 217 / 0.2);
+      --glass-blur: 10px;
+      --radius: 0.75rem;
+      --radius-panel: 1rem;
+      --radius-large: 1.4rem;
+      --shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.04),
+        0 8px 18px rgb(0 0 0 / 0.24),
+        0 2px 0 rgb(0 0 0 / 0.32);
+      --shadow-raised:
+        inset 0 1px 0 rgb(255 255 255 / 0.06),
+        0 18px 36px rgb(0 0 0 / 0.34),
+        0 5px 0 rgb(0 0 0 / 0.3);
+      --font-body:
+        Inter, "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC",
+        system-ui, sans-serif;
+      --font-display:
+        "Oxanium", "Cascadia Mono", "Arial Narrow", Consolas,
+        ui-monospace, monospace;
+      --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+      --duration-enter: 480ms;
+      --perspective: 1400px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      min-width: 320px;
+      overflow: hidden;
+      background: var(--bg);
+      scroll-behavior: smooth;
+    }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      overflow: hidden;
+      color: var(--text);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse at 12% 12%, rgb(75 211 217 / 0.075), transparent 30rem),
+        radial-gradient(ellipse at 88% 76%, rgb(120 169 255 / 0.07), transparent 34rem),
+        linear-gradient(rgb(255 255 255 / 0.018) 1px, transparent 1px),
+        linear-gradient(90deg, rgb(255 255 255 / 0.018) 1px, transparent 1px);
+      background-size: auto, auto, 48px 48px, 48px 48px;
+      font-family: var(--font-body);
+      font-size: 16px;
+      line-height: 1.55;
+    }
+
+    button {
+      font: inherit;
+    }
+
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 3px;
+      box-shadow: 0 0 0 4px rgb(75 211 217 / 0.18);
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      gap: clamp(0.8rem, 1.8vh, 1.4rem);
+      width: min(100%, 1800px);
+      height: 100svh;
+      min-height: 650px;
+      margin-inline: auto;
+      padding: clamp(0.8rem, 2.2vw, 2rem) clamp(1rem, 3.2vw, 3.5rem) 1rem;
+      isolation: isolate;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.2rem;
+      min-width: 0;
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 2.8rem;
+      aspect-ratio: 1;
+      place-items: center;
+      flex: 0 0 auto;
+      color: var(--accent-cyan);
+      background: linear-gradient(145deg, rgb(75 211 217 / 0.16), rgb(16 25 31 / 0.8));
+      border: 1px solid rgb(75 211 217 / 0.34);
+      border-radius: 0.85rem;
+      box-shadow: 0 8px 20px rgb(0 0 0 / 0.24);
+    }
+
+    .brand-mark svg {
+      width: 1.55rem;
+      height: 1.55rem;
+    }
+
+    .brand-copy {
+      display: grid;
+      gap: 0.08rem;
+      min-width: 0;
+    }
+
+    .brand-name,
+    .brand-edition,
+    .eyebrow,
+    .micro-label,
+    .graphic-label,
+    .phase-label {
+      font-family: var(--font-display);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .brand-name {
+      overflow: hidden;
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 700;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .brand-edition {
+      color: var(--text-subtle);
+      font-size: 0.61rem;
+      letter-spacing: 0.16em;
+    }
+
+    .control-bar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.38rem;
+      padding: 0.35rem;
+      background: rgb(16 25 31 / 0.74);
+      border: 1px solid rgb(48 65 74 / 0.9);
+      border-radius: 1rem;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+    }
+
+    .control-button {
+      display: inline-flex;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      align-items: center;
+      justify-content: center;
+      gap: 0.42rem;
+      padding: 0.55rem 0.75rem;
+      color: var(--text-muted);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 0.72rem;
+      cursor: pointer;
+      transition:
+        color 160ms ease,
+        background-color 160ms ease,
+        border-color 160ms ease,
+        transform 160ms ease;
+    }
+
+    .control-button:hover:not(:disabled) {
+      color: var(--text);
+      background: rgb(255 255 255 / 0.055);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .control-button:disabled {
+      cursor: not-allowed;
+      opacity: 0.42;
+    }
+
+    .control-button svg {
+      width: 1rem;
+      height: 1rem;
+      flex: 0 0 auto;
+    }
+
+    .control-button span {
+      font-size: 0.72rem;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .control-button.is-primary {
+      color: #071416;
+      background: var(--accent-cyan);
+      border-color: rgb(75 211 217 / 0.85);
+      box-shadow: 0 5px 16px rgb(75 211 217 / 0.16);
+    }
+
+    .control-button.is-primary:hover:not(:disabled) {
+      color: #071416;
+      background: #78e1e5;
+      border-color: #78e1e5;
+    }
+
+    .control-button.is-active {
+      color: var(--accent-cyan);
+      background: rgb(75 211 217 / 0.09);
+      border-color: rgb(75 211 217 / 0.28);
+    }
+
+    .control-divider {
+      width: 1px;
+      height: 1.45rem;
+      margin-inline: 0.12rem;
+      background: var(--border);
+    }
+
+    .deck-stage {
+      position: relative;
+      display: grid;
+      min-height: 0;
+      overflow: clip;
+      align-items: stretch;
+      perspective: var(--perspective);
+      perspective-origin: 50% 18%;
+    }
+
+    #slide-mount {
+      height: 100%;
+      min-height: 0;
+    }
+
+    .slide {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+      align-items: center;
+      gap: clamp(1.6rem, 4vw, 4.7rem);
+      min-width: 0;
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+      padding: clamp(1.35rem, 4vw, 4.2rem);
+      background:
+        linear-gradient(135deg, rgb(21 31 38 / 0.95), rgb(12 19 23 / 0.91) 72%),
+        var(--surface);
+      border: 1px solid rgb(69 90 100 / 0.58);
+      border-radius: var(--radius-large);
+      box-shadow: var(--shadow-raised);
+      transform-style: preserve-3d;
+      backface-visibility: hidden;
+      animation: slide-enter var(--duration-enter) var(--ease-enter) both;
+    }
+
+    .slide::before,
+    .slide::after {
+      position: absolute;
+      z-index: -1;
+      width: 22rem;
+      aspect-ratio: 1;
+      content: "";
+      pointer-events: none;
+      filter: blur(60px);
+      opacity: 0.16;
+    }
+
+    .slide::before {
+      top: -13rem;
+      left: -8rem;
+      background: var(--accent-cyan);
+    }
+
+    .slide::after {
+      right: -12rem;
+      bottom: -17rem;
+      background: var(--accent-blue);
+    }
+
+    .slide-copy {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 40rem;
+      min-width: 0;
+      transform: translateZ(18px);
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin: 0 0 1.1rem;
+      color: var(--accent-cyan);
+      font-size: 0.68rem;
+      font-weight: 700;
+    }
+
+    .phase-label::before {
+      width: 1.35rem;
+      height: 1px;
+      background: currentColor;
+      content: "";
+    }
+
+    .slide-title {
+      max-width: 12ch;
+      margin: 0;
+      color: var(--text);
+      font-family: var(--font-display);
+      font-size: clamp(2.15rem, 4.2vw, 4.4rem);
+      font-weight: 700;
+      letter-spacing: -0.045em;
+      line-height: 1.02;
+      text-wrap: balance;
+    }
+
+    .slide-lede {
+      max-width: 39rem;
+      margin: 1rem 0 0;
+      color: var(--text-muted);
+      font-size: clamp(0.98rem, 1.35vw, 1.18rem);
+      line-height: 1.6;
+    }
+
+    .point-list {
+      display: grid;
+      gap: 0.58rem;
+      margin: 1.55rem 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .point-list li {
+      position: relative;
+      padding-left: 1.2rem;
+      color: #d5e1e4;
+      font-size: clamp(0.88rem, 1.08vw, 1rem);
+      line-height: 1.45;
+    }
+
+    .point-list li::before {
+      position: absolute;
+      top: 0.62em;
+      left: 0;
+      width: 0.42rem;
+      height: 0.42rem;
+      background: var(--accent-cyan);
+      border-radius: 2px;
+      box-shadow: 0 0 12px rgb(75 211 217 / 0.45);
+      content: "";
+      transform: rotate(45deg);
+    }
+
+    .speaker-notes {
+      max-width: 40rem;
+      margin-top: 1.25rem;
+      color: var(--text-muted);
+      background: rgb(255 255 255 / 0.025);
+      border: 1px solid rgb(48 65 74 / 0.85);
+      border-radius: var(--radius);
+    }
+
+    .speaker-notes summary {
+      display: flex;
+      min-height: 2.6rem;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.5rem 0.8rem;
+      color: #c4d3d7;
+      cursor: pointer;
+      font-size: 0.78rem;
+      font-weight: 650;
+      list-style: none;
+    }
+
+    .speaker-notes summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .speaker-notes summary::before {
+      display: grid;
+      width: 1.15rem;
+      height: 1.15rem;
+      place-items: center;
+      color: var(--accent-cyan);
+      border: 1px solid rgb(75 211 217 / 0.35);
+      border-radius: 50%;
+      content: "+";
+      font-family: var(--font-display);
+      font-size: 0.75rem;
+    }
+
+    .speaker-notes[open] summary::before {
+      content: "−";
+    }
+
+    .speaker-notes kbd {
+      margin-left: auto;
+      padding: 0.08rem 0.36rem;
+      color: var(--accent-cyan);
+      background: rgb(75 211 217 / 0.08);
+      border: 1px solid rgb(75 211 217 / 0.2);
+      border-radius: 0.32rem;
+      font-family: var(--font-display);
+      font-size: 0.68rem;
+    }
+
+    .speaker-notes p {
+      margin: 0;
+      padding: 0 0.85rem 0.85rem 2.55rem;
+      color: #bdcdd1;
+      font-size: 0.85rem;
+      line-height: 1.58;
+    }
+
+    .slide-art {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      width: 100%;
+      min-width: 0;
+      min-height: 22rem;
+      place-items: center;
+      transform: translateZ(8px);
+    }
+
+    .graphic {
+      position: relative;
+      width: min(100%, 38rem);
+      overflow: hidden;
+      padding: clamp(1.1rem, 2.6vw, 2rem);
+      background:
+        linear-gradient(145deg, rgb(27 41 49 / 0.9), rgb(13 20 25 / 0.92)),
+        var(--surface-raised);
+      border: 1px solid rgb(69 90 100 / 0.64);
+      border-radius: var(--radius-large);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.055),
+        0 26px 55px rgb(0 0 0 / 0.3),
+        0 7px 0 rgb(0 0 0 / 0.28);
+      backdrop-filter: blur(var(--glass-blur));
+    }
+
+    .graphic::after {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      border-radius: inherit;
+      background: linear-gradient(120deg, rgb(255 255 255 / 0.045), transparent 42%);
+      content: "";
+      pointer-events: none;
+    }
+
+    .graphic > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .graphic-label {
+      color: var(--text-subtle);
+      font-size: 0.61rem;
+      font-weight: 700;
+    }
+
+    .micro-label {
+      color: var(--text-subtle);
+      font-size: 0.58rem;
+      letter-spacing: 0.14em;
+    }
+
+    .mono,
+    .big-number,
+    .metric-value {
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .red {
+      color: var(--accent-red) !important;
+    }
+
+    .blue {
+      color: var(--accent-blue) !important;
+    }
+
+    .cyan {
+      color: var(--accent-cyan) !important;
+    }
+
+    .yellow {
+      color: var(--accent-yellow) !important;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.28rem 0.58rem;
+      color: var(--text-muted);
+      background: rgb(255 255 255 / 0.045);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .pill-cyan {
+      color: var(--accent-cyan);
+      background: rgb(75 211 217 / 0.075);
+      border-color: rgb(75 211 217 / 0.25);
+    }
+
+    .pill-red {
+      color: var(--accent-red);
+      background: rgb(255 119 123 / 0.075);
+      border-color: rgb(255 119 123 / 0.25);
+    }
+
+    .pill-blue {
+      color: var(--accent-blue);
+      background: rgb(120 169 255 / 0.075);
+      border-color: rgb(120 169 255 / 0.25);
+    }
+
+    .soft-divider {
+      width: 100%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+    }
+
+    .graphic-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.8rem;
+      margin-bottom: 1.2rem;
+    }
+
+    .signal-dot {
+      display: inline-block;
+      width: 0.48rem;
+      height: 0.48rem;
+      background: var(--accent-cyan);
+      border-radius: 50%;
+      box-shadow: 0 0 12px rgb(75 211 217 / 0.75);
+    }
+
+    .hero-score {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 0.8rem;
+      padding: 1rem 0 1.25rem;
+    }
+
+    .hero-team {
+      display: grid;
+      gap: 0.3rem;
+      min-width: 0;
+    }
+
+    .hero-team:last-child {
+      text-align: right;
+    }
+
+    .hero-team strong {
+      font-family: var(--font-display);
+      font-size: clamp(3.8rem, 7vw, 6rem);
+      font-variant-numeric: tabular-nums;
+      line-height: 0.94;
+    }
+
+    .hero-team span {
+      overflow: hidden;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .versus {
+      color: var(--text-subtle);
+      font-family: var(--font-display);
+      font-size: 0.8rem;
+    }
+
+    .hero-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .hero-bottom strong {
+      color: var(--text);
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .court-mark {
+      position: absolute;
+      right: -1.6rem;
+      bottom: -3.2rem;
+      width: 11rem;
+      height: 7rem;
+      border: 1px solid rgb(75 211 217 / 0.18);
+      border-radius: 0.4rem;
+      opacity: 0.45;
+      transform: rotate(-17deg);
+    }
+
+    .court-mark::before,
+    .court-mark::after {
+      position: absolute;
+      content: "";
+    }
+
+    .court-mark::before {
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      border-left: 1px solid rgb(75 211 217 / 0.28);
+    }
+
+    .court-mark::after {
+      inset: 1.35rem 2.3rem;
+      border: 1px solid rgb(75 211 217 / 0.22);
+    }
+
+    .fragment-grid,
+    .set-rule-grid,
+    .engineering-grid,
+    .robust-grid,
+    .theme-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+
+    .fragment-card,
+    .mini-card,
+    .rule-card,
+    .eng-card,
+    .robust-card,
+    .theme-card {
+      min-width: 0;
+      padding: 0.85rem;
+      background: rgb(255 255 255 / 0.032);
+      border: 1px solid var(--border);
+      border-radius: 0.8rem;
+    }
+
+    .fragment-card {
+      min-height: 6rem;
+    }
+
+    .fragment-card strong,
+    .mini-card strong,
+    .rule-card strong,
+    .eng-card strong,
+    .robust-card strong,
+    .theme-card strong {
+      display: block;
+      margin-top: 0.42rem;
+      color: var(--text);
+      font-size: 0.86rem;
+    }
+
+    .fragment-card small,
+    .mini-card small,
+    .rule-card small,
+    .eng-card small,
+    .robust-card small,
+    .theme-card small {
+      display: block;
+      margin-top: 0.2rem;
+      color: var(--text-subtle);
+      font-size: 0.68rem;
+      line-height: 1.4;
+    }
+
+    .fragment-card:nth-child(1) {
+      border-top: 2px solid var(--accent-red);
+    }
+
+    .fragment-card:nth-child(2) {
+      border-top: 2px solid var(--accent-blue);
+    }
+
+    .fragment-card:nth-child(3) {
+      border-top: 2px solid var(--accent-yellow);
+    }
+
+    .fragment-card:nth-child(4) {
+      border-top: 2px solid var(--accent-cyan);
+    }
+
+    .broken-connector {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      z-index: 2;
+      color: var(--accent-cyan);
+      background: #17232a;
+      font-family: var(--font-display);
+      font-size: 1.35rem;
+      transform: translate(-50%, -50%);
+    }
+
+    .architecture-flow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .flow-node {
+      display: grid;
+      min-height: 6.1rem;
+      align-content: center;
+      justify-items: center;
+      gap: 0.36rem;
+      padding: 0.6rem 0.35rem;
+      text-align: center;
+      background: rgb(255 255 255 / 0.035);
+      border: 1px solid var(--border);
+      border-radius: 0.85rem;
+    }
+
+    .flow-node strong {
+      font-size: 0.72rem;
+    }
+
+    .flow-node small {
+      color: var(--text-subtle);
+      font-size: 0.58rem;
+    }
+
+    .flow-node .flow-mark {
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .flow-arrow {
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+      text-align: center;
+    }
+
+    .table-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.38rem;
+      margin-top: 1rem;
+    }
+
+    .table-chips span {
+      padding: 0.28rem 0.45rem;
+      color: #c8d6da;
+      background: rgb(255 255 255 / 0.035);
+      border: 1px solid var(--border);
+      border-radius: 0.38rem;
+      font-family: var(--font-display);
+      font-size: 0.57rem;
+    }
+
+    .roster-layout {
+      display: grid;
+      grid-template-columns: 1fr 0.88fr;
+      gap: 0.8rem;
+    }
+
+    .roster-list {
+      display: grid;
+      gap: 0.38rem;
+    }
+
+    .roster-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.48rem;
+      background: rgb(255 255 255 / 0.035);
+      border: 1px solid rgb(48 65 74 / 0.75);
+      border-radius: 0.55rem;
+    }
+
+    .player-badge {
+      display: grid;
+      width: 1.75rem;
+      height: 1.75rem;
+      flex: 0 0 auto;
+      place-items: center;
+      color: var(--accent-cyan);
+      background: rgb(75 211 217 / 0.09);
+      border: 1px solid rgb(75 211 217 / 0.24);
+      border-radius: 0.55rem;
+      font-family: var(--font-display);
+      font-size: 0.7rem;
+    }
+
+    .roster-row strong {
+      overflow: hidden;
+      color: #dce7e9;
+      font-size: 0.68rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .position-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.4rem;
+      margin-top: 0.55rem;
+    }
+
+    .position-cell {
+      display: grid;
+      min-height: 2.35rem;
+      place-items: center;
+      color: var(--text-muted);
+      background: rgb(75 211 217 / 0.055);
+      border: 1px solid rgb(75 211 217 / 0.18);
+      border-radius: 0.45rem;
+      font-family: var(--font-display);
+      font-size: 0.7rem;
+    }
+
+    .court-pair {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.8rem;
+    }
+
+    .court-card {
+      position: relative;
+      padding: 0.7rem;
+      background: rgb(16 35 26 / 0.65);
+      border: 1px solid rgb(75 211 217 / 0.24);
+      border-radius: 0.8rem;
+    }
+
+    .court-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.55rem;
+      color: var(--text-muted);
+      font-family: var(--font-display);
+      font-size: 0.59rem;
+      letter-spacing: 0.1em;
+    }
+
+    .court-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(2, minmax(2.55rem, 1fr));
+      gap: 0.32rem;
+      padding: 0.4rem;
+      border: 1px solid rgb(185 199 205 / 0.4);
+    }
+
+    .court-grid span {
+      display: grid;
+      min-height: 2.1rem;
+      place-items: center;
+      color: #dbe8e0;
+      background: rgb(255 255 255 / 0.065);
+      border: 1px solid rgb(255 255 255 / 0.09);
+      border-radius: 0.38rem;
+      font-family: var(--font-display);
+      font-size: 0.65rem;
+    }
+
+    .court-grid span:nth-child(2),
+    .court-grid span:nth-child(3) {
+      color: var(--accent-cyan);
+    }
+
+    .court-arrow {
+      margin-top: 0.5rem;
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+      font-size: 0.65rem;
+      text-align: center;
+    }
+
+    .scoreboard-visual {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 1.4rem 0.2rem 1.25rem;
+    }
+
+    .score-team {
+      display: grid;
+      gap: 0.35rem;
+      text-align: center;
+    }
+
+    .score-team strong {
+      font-family: var(--font-display);
+      font-size: clamp(4rem, 8vw, 7.3rem);
+      font-variant-numeric: tabular-nums;
+      line-height: 0.92;
+      text-shadow: 0 10px 26px rgb(0 0 0 / 0.28);
+    }
+
+    .score-team span {
+      color: var(--text-muted);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+    }
+
+    .score-divider {
+      color: #71858d;
+      font-family: var(--font-display);
+      font-size: 1.35rem;
+    }
+
+    .scoreboard-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.7rem;
+      padding-top: 0.8rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .scoreboard-meta strong {
+      color: var(--text);
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .scoreboard-meta span {
+      color: var(--text-subtle);
+      font-size: 0.65rem;
+    }
+
+    .set-rule-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .rule-card {
+      display: grid;
+      min-height: 8rem;
+      align-content: space-between;
+      padding: 0.85rem 0.7rem;
+    }
+
+    .rule-card .big-number {
+      display: block;
+      color: var(--accent-cyan);
+      font-size: 2.4rem;
+      line-height: 1;
+    }
+
+    .rule-card:nth-child(2) .big-number {
+      color: var(--accent-blue);
+    }
+
+    .rule-card:nth-child(3) .big-number {
+      color: var(--accent-red);
+    }
+
+    .rule-footer {
+      margin-top: 0.85rem;
+      padding: 0.75rem;
+      color: var(--text-muted);
+      background: rgb(75 211 217 / 0.06);
+      border: 1px solid rgb(75 211 217 / 0.16);
+      border-radius: 0.7rem;
+      font-size: 0.74rem;
+      text-align: center;
+    }
+
+    .service-current {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.8rem;
+      background: rgb(75 211 217 / 0.06);
+      border: 1px solid rgb(75 211 217 / 0.18);
+      border-radius: 0.75rem;
+    }
+
+    .service-ball {
+      display: grid;
+      width: 2.35rem;
+      height: 2.35rem;
+      flex: 0 0 auto;
+      place-items: center;
+      color: var(--accent-cyan);
+      border: 1px solid rgb(75 211 217 / 0.35);
+      border-radius: 50%;
+      font-family: var(--font-display);
+      font-size: 0.7rem;
+    }
+
+    .service-current strong {
+      display: block;
+      margin-top: 0.16rem;
+      font-size: 0.78rem;
+    }
+
+    .round-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0.4rem;
+      margin-top: 1rem;
+    }
+
+    .round-cell {
+      display: grid;
+      min-height: 3.6rem;
+      place-items: center;
+      gap: 0.05rem;
+      color: var(--text-muted);
+      background: rgb(255 255 255 / 0.035);
+      border: 1px solid var(--border);
+      border-radius: 0.62rem;
+      font-family: var(--font-display);
+      font-size: 0.7rem;
+    }
+
+    .round-cell small {
+      color: var(--text-subtle);
+      font-family: var(--font-body);
+      font-size: 0.54rem;
+    }
+
+    .round-cell.is-current {
+      color: #061719;
+      background: var(--accent-cyan);
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 18px rgb(75 211 217 / 0.22);
+    }
+
+    .round-cell.is-current small {
+      color: #16484b;
+    }
+
+    .exit-score-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.7rem;
+      margin-top: 0.75rem;
+      color: var(--text-subtle);
+      font-size: 0.65rem;
+    }
+
+    .libero-flow {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr;
+      align-items: center;
+      gap: 0.45rem;
+      margin: 1rem 0;
+    }
+
+    .libero-person {
+      display: grid;
+      min-height: 5.7rem;
+      align-content: center;
+      justify-items: center;
+      gap: 0.28rem;
+      padding: 0.5rem;
+      text-align: center;
+      background: rgb(255 255 255 / 0.04);
+      border: 1px solid var(--border);
+      border-radius: 0.78rem;
+    }
+
+    .libero-person strong {
+      color: var(--text);
+      font-size: 0.68rem;
+    }
+
+    .libero-person small {
+      color: var(--text-subtle);
+      font-size: 0.56rem;
+    }
+
+    .libero-person.active {
+      background: rgb(75 211 217 / 0.075);
+      border-color: rgb(75 211 217 / 0.32);
+    }
+
+    .libero-arrow {
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+      font-size: 1.05rem;
+    }
+
+    .rule-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: 0.9rem;
+    }
+
+    .warning-card {
+      padding: 1.2rem;
+      background: rgb(241 188 84 / 0.09);
+      border: 1px solid rgb(241 188 84 / 0.4);
+      border-radius: 0.85rem;
+      box-shadow: 0 0 30px rgb(241 188 84 / 0.055);
+    }
+
+    .warning-head {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      color: var(--accent-yellow);
+      font-weight: 750;
+    }
+
+    .warning-symbol {
+      display: grid;
+      width: 2rem;
+      height: 2rem;
+      flex: 0 0 auto;
+      place-items: center;
+      border: 1px solid rgb(241 188 84 / 0.45);
+      border-radius: 0.6rem;
+      font-family: var(--font-display);
+      font-size: 1rem;
+    }
+
+    .warning-card p {
+      margin: 0.8rem 0 0;
+      color: #f0dfbd;
+      font-size: 0.84rem;
+    }
+
+    .warning-footer {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin-top: 0.95rem;
+      padding-top: 0.8rem;
+      color: #e9c97e;
+      border-top: 1px solid rgb(241 188 84 / 0.22);
+      font-size: 0.68rem;
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.68rem 0.78rem;
+      color: #dbe6e8;
+      background: rgb(4 9 12 / 0.38);
+      border: 1px solid var(--border-strong);
+      border-radius: 0.7rem;
+      font-family: var(--font-display);
+      font-size: 0.75rem;
+    }
+
+    .search-glyph {
+      color: var(--accent-cyan);
+      font-size: 1rem;
+    }
+
+    .search-pipeline {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr;
+      align-items: center;
+      gap: 0.35rem;
+      margin: 0.9rem 0;
+    }
+
+    .pipeline-node {
+      display: grid;
+      min-height: 3.6rem;
+      align-content: center;
+      justify-items: center;
+      gap: 0.24rem;
+      padding: 0.4rem;
+      text-align: center;
+      background: rgb(255 255 255 / 0.035);
+      border: 1px solid var(--border);
+      border-radius: 0.62rem;
+    }
+
+    .pipeline-node strong {
+      font-size: 0.61rem;
+    }
+
+    .pipeline-node small {
+      color: var(--text-subtle);
+      font-size: 0.52rem;
+    }
+
+    .pipeline-arrow {
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+    }
+
+    .radar-wrap {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 8rem;
+      align-items: center;
+      gap: 0.7rem;
+    }
+
+    .radar-chart {
+      width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+
+    .radar-grid {
+      fill: none;
+      stroke: rgb(185 199 205 / 0.25);
+      stroke-width: 1;
+    }
+
+    .radar-axis {
+      stroke: rgb(185 199 205 / 0.2);
+      stroke-width: 1;
+    }
+
+    .radar-shape {
+      fill: rgb(75 211 217 / 0.2);
+      stroke: var(--accent-cyan);
+      stroke-width: 2;
+    }
+
+    .radar-point {
+      fill: var(--accent-red);
+      stroke: #18252c;
+      stroke-width: 2;
+    }
+
+    .radar-label {
+      fill: #cbd9dc;
+      font-family: var(--font-body);
+      font-size: 9px;
+    }
+
+    .metric-list {
+      display: grid;
+      gap: 0.43rem;
+    }
+
+    .metric-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.3rem;
+      padding-bottom: 0.28rem;
+      color: var(--text-subtle);
+      border-bottom: 1px solid rgb(48 65 74 / 0.75);
+      font-size: 0.58rem;
+    }
+
+    .metric-line strong {
+      color: var(--text);
+      font-family: var(--font-display);
+      font-size: 0.7rem;
+    }
+
+    .history-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+      gap: 0.75rem;
+    }
+
+    .history-table {
+      display: grid;
+      gap: 0.35rem;
+    }
+
+    .history-row {
+      display: grid;
+      grid-template-columns: 2.6rem 1fr auto;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.5rem 0.55rem;
+      color: var(--text-muted);
+      background: rgb(255 255 255 / 0.03);
+      border: 1px solid rgb(48 65 74 / 0.8);
+      border-radius: 0.52rem;
+      font-size: 0.61rem;
+    }
+
+    .history-row strong {
+      color: #e0e9eb;
+      font-size: 0.63rem;
+    }
+
+    .history-row.active {
+      border-color: rgb(75 211 217 / 0.42);
+      background: rgb(75 211 217 / 0.06);
+    }
+
+    .history-detail {
+      min-height: 100%;
+      padding: 0.85rem;
+      background: rgb(255 255 255 / 0.035);
+      border: 1px solid var(--border);
+      border-radius: 0.7rem;
+    }
+
+    .event-list {
+      display: grid;
+      gap: 0.55rem;
+      margin-top: 0.8rem;
+    }
+
+    .event-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: #cbd8db;
+      font-size: 0.62rem;
+    }
+
+    .event-item::before {
+      width: 0.42rem;
+      height: 0.42rem;
+      background: var(--accent-cyan);
+      border-radius: 50%;
+      content: "";
+    }
+
+    .trend-chart {
+      display: block;
+      width: 100%;
+      height: auto;
+      margin-top: 0.4rem;
+    }
+
+    .chart-grid-line {
+      stroke: rgb(185 199 205 / 0.16);
+      stroke-width: 1;
+    }
+
+    .chart-line-red,
+    .chart-line-blue {
+      fill: none;
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .chart-line-red {
+      stroke: var(--accent-red);
+    }
+
+    .chart-line-blue {
+      stroke: var(--accent-blue);
+    }
+
+    .chart-point-red {
+      fill: var(--accent-red);
+    }
+
+    .chart-point-blue {
+      fill: var(--accent-blue);
+    }
+
+    .chart-legend {
+      display: flex;
+      justify-content: center;
+      gap: 1rem;
+      margin-top: 0.25rem;
+      color: var(--text-muted);
+      font-size: 0.66rem;
+    }
+
+    .legend-dot {
+      display: inline-block;
+      width: 0.48rem;
+      height: 0.48rem;
+      margin-right: 0.28rem;
+      border-radius: 50%;
+    }
+
+    .csv-file {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 0.8rem;
+      padding: 0.9rem;
+      background: rgb(75 211 217 / 0.045);
+      border: 1px solid rgb(75 211 217 / 0.2);
+      border-radius: 0.9rem;
+    }
+
+    .csv-icon {
+      display: grid;
+      width: 3rem;
+      height: 3.2rem;
+      place-items: center;
+      color: var(--accent-cyan);
+      background: rgb(75 211 217 / 0.1);
+      border: 1px solid rgb(75 211 217 / 0.25);
+      border-radius: 0.7rem;
+      font-family: var(--font-display);
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+
+    .csv-file strong {
+      display: block;
+      color: var(--text);
+      font-size: 0.8rem;
+    }
+
+    .csv-file small {
+      color: var(--text-subtle);
+      font-size: 0.64rem;
+    }
+
+    .download-mark {
+      display: grid;
+      width: 2rem;
+      height: 2rem;
+      place-items: center;
+      color: #061719;
+      background: var(--accent-cyan);
+      border-radius: 0.6rem;
+      font-family: var(--font-display);
+      font-weight: 800;
+    }
+
+    .csv-preview {
+      margin-top: 0.8rem;
+      overflow: hidden;
+      background: rgb(4 9 12 / 0.42);
+      border: 1px solid var(--border);
+      border-radius: 0.72rem;
+      font-family: var(--font-display);
+      font-size: 0.57rem;
+    }
+
+    .csv-preview div {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr 1fr 0.6fr;
+      gap: 0.35rem;
+      padding: 0.44rem 0.55rem;
+      color: #c6d3d6;
+      border-bottom: 1px solid rgb(48 65 74 / 0.7);
+    }
+
+    .csv-preview div:first-child {
+      color: var(--accent-cyan);
+      background: rgb(75 211 217 / 0.06);
+    }
+
+    .engineering-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .eng-card {
+      min-height: 5.1rem;
+    }
+
+    .eng-card .eng-mark {
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+      font-size: 0.66rem;
+      font-weight: 700;
+    }
+
+    .eng-card strong {
+      margin-top: 0.2rem;
+      font-size: 0.72rem;
+    }
+
+    .ui-demo-layout {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 0.7rem;
+    }
+
+    .flip-card {
+      display: grid;
+      min-height: 7.4rem;
+      align-content: center;
+      justify-items: center;
+      background: linear-gradient(150deg, rgb(255 119 123 / 0.1), rgb(16 25 31 / 0.8));
+      border: 1px solid rgb(255 119 123 / 0.25);
+      border-radius: 0.85rem;
+      box-shadow: 0 15px 22px rgb(0 0 0 / 0.22);
+      transform: perspective(650px) rotateX(3deg) translateY(-3px);
+    }
+
+    .flip-card strong {
+      color: var(--accent-red);
+      font-family: var(--font-display);
+      font-size: 3.5rem;
+      line-height: 1;
+      text-shadow: 0 8px 18px rgb(255 119 123 / 0.16);
+    }
+
+    .flip-card small {
+      margin-top: 0.4rem;
+      color: var(--text-subtle);
+      font-size: 0.58rem;
+    }
+
+    .theme-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .theme-card {
+      display: flex;
+      min-height: 2.1rem;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.45rem;
+      padding: 0.5rem 0.62rem;
+    }
+
+    .theme-card strong {
+      margin: 0;
+      font-size: 0.62rem;
+    }
+
+    .theme-swatches {
+      display: flex;
+      gap: 0.2rem;
+    }
+
+    .theme-swatches i {
+      width: 0.62rem;
+      height: 0.62rem;
+      background: var(--swatch, var(--accent-cyan));
+      border: 1px solid rgb(255 255 255 / 0.25);
+      border-radius: 50%;
+    }
+
+    .confetti-sample {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3rem;
+      height: 2.3rem;
+      margin-top: 0.55rem;
+      overflow: hidden;
+    }
+
+    .confetti-sample i {
+      width: 0.46rem;
+      height: 0.8rem;
+      background: var(--confetti);
+      border-radius: 2px;
+      transform: rotate(var(--tilt));
+    }
+
+    .confetti-sample i:nth-child(odd) {
+      height: 0.5rem;
+      border-radius: 50%;
+    }
+
+    .robust-card {
+      min-height: 6.3rem;
+    }
+
+    .error-number {
+      color: var(--accent-red);
+      font-family: var(--font-display);
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .error-number.warn {
+      color: var(--accent-yellow);
+    }
+
+    .journey {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.45rem;
+    }
+
+    .journey-step {
+      position: relative;
+      display: grid;
+      min-height: 5.2rem;
+      align-content: center;
+      justify-items: center;
+      gap: 0.35rem;
+      padding: 0.45rem;
+      text-align: center;
+      background: rgb(255 255 255 / 0.032);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+    }
+
+    .journey-step b {
+      display: grid;
+      width: 1.5rem;
+      height: 1.5rem;
+      place-items: center;
+      color: #071416;
+      background: var(--accent-cyan);
+      border-radius: 50%;
+      font-family: var(--font-display);
+      font-size: 0.62rem;
+    }
+
+    .journey-step span {
+      color: #d3dfe1;
+      font-size: 0.61rem;
+      font-weight: 650;
+      line-height: 1.25;
+    }
+
+    .closing-mark {
+      display: grid;
+      min-height: 17rem;
+      place-items: center;
+    }
+
+    .closing-score {
+      position: relative;
+      display: grid;
+      width: min(78%, 18rem);
+      aspect-ratio: 1;
+      place-items: center;
+      background:
+        radial-gradient(circle at 35% 28%, rgb(75 211 217 / 0.17), transparent 45%),
+        linear-gradient(145deg, #17262d, #0d151a);
+      border: 1px solid rgb(75 211 217 / 0.32);
+      border-radius: 32%;
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.07),
+        0 28px 60px rgb(0 0 0 / 0.35),
+        0 7px 0 rgb(0 0 0 / 0.3);
+      transform: perspective(900px) rotateY(-10deg) rotateX(5deg);
+    }
+
+    .closing-score::before,
+    .closing-score::after {
+      position: absolute;
+      inset: 12%;
+      border: 1px solid rgb(75 211 217 / 0.18);
+      border-radius: 28%;
+      content: "";
+      transform: rotate(30deg);
+    }
+
+    .closing-score::after {
+      border-color: rgb(120 169 255 / 0.18);
+      transform: rotate(60deg);
+    }
+
+    .closing-score span {
+      position: relative;
+      z-index: 1;
+      color: var(--accent-cyan);
+      font-family: var(--font-display);
+      font-size: clamp(3.2rem, 6vw, 5.5rem);
+      font-weight: 700;
+      letter-spacing: -0.08em;
+      text-shadow: 0 12px 28px rgb(75 211 217 / 0.2);
+    }
+
+    .closing-orbit {
+      position: absolute;
+      inset: -8%;
+      border: 1px solid rgb(120 169 255 / 0.22);
+      border-radius: 50%;
+      transform: rotateX(68deg) rotateZ(-18deg);
+    }
+
+    .deck-footer {
+      display: grid;
+      grid-template-columns: auto minmax(5rem, 1fr) auto;
+      align-items: center;
+      gap: 1rem;
+      min-width: 0;
+    }
+
+    .page-readout,
+    .clock-readout {
+      display: flex;
+      align-items: baseline;
+      gap: 0.42rem;
+      min-width: 0;
+      font-family: var(--font-display);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .page-readout strong {
+      color: var(--text);
+      font-size: 1rem;
+      letter-spacing: 0.06em;
+    }
+
+    .page-readout span,
+    .clock-readout span {
+      color: var(--text-subtle);
+      font-size: 0.62rem;
+      letter-spacing: 0.08em;
+      white-space: nowrap;
+    }
+
+    .clock-readout {
+      justify-content: flex-end;
+      gap: 0.75rem;
+    }
+
+    .clock-readout strong {
+      color: var(--accent-cyan);
+      font-size: 0.9rem;
+    }
+
+    .clock-readout strong.is-urgent {
+      color: var(--accent-red);
+    }
+
+    .timeline {
+      position: relative;
+      height: 0.4rem;
+      overflow: hidden;
+      background: rgb(255 255 255 / 0.08);
+      border: 1px solid rgb(255 255 255 / 0.06);
+      border-radius: 999px;
+    }
+
+    .timeline-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-blue) 68%, var(--accent-red));
+      border-radius: inherit;
+      box-shadow: 0 0 15px rgb(75 211 217 / 0.34);
+      transition: width 90ms linear;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
+
+    @keyframes slide-enter {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 18px, -72px) rotateX(4deg) rotateY(-1deg);
+      }
+
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) rotateX(0) rotateY(0);
+      }
+    }
+
+    @media (max-width: 1100px) {
+      .app-shell {
+        min-height: 620px;
+      }
+
+      .slide {
+        grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+        gap: 1.6rem;
+        padding: clamp(1.2rem, 3vw, 2.4rem);
+      }
+
+      .slide-title {
+        font-size: clamp(2rem, 4.3vw, 3.6rem);
+      }
+
+      .slide-art {
+        min-height: 18rem;
+      }
+
+      .control-button {
+        min-width: 2.6rem;
+        padding-inline: 0.58rem;
+      }
+    }
+
+    @media (max-width: 780px) {
+      html,
+      body {
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+
+      .app-shell {
+        display: flex;
+        height: auto;
+        min-height: 100svh;
+        flex-direction: column;
+        padding: 0.8rem;
+      }
+
+      .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .control-bar {
+        width: 100%;
+        justify-content: space-between;
+        gap: 0.15rem;
+      }
+
+      .control-button {
+        min-width: 2.6rem;
+        padding-inline: 0.42rem;
+      }
+
+      .control-button span {
+        font-size: 0.62rem;
+      }
+
+      .control-divider {
+        margin-inline: 0;
+      }
+
+      .deck-stage {
+        min-height: 0;
+      }
+
+      #slide-mount {
+        height: auto;
+      }
+
+      .slide {
+        grid-template-columns: 1fr;
+        height: auto;
+        gap: 1.35rem;
+        padding: clamp(1.15rem, 5vw, 2rem);
+        overflow: visible;
+      }
+
+      .slide-title {
+        max-width: 16ch;
+        font-size: clamp(2.2rem, 9vw, 3.5rem);
+      }
+
+      .point-list {
+        gap: 0.45rem;
+        margin-top: 1.15rem;
+      }
+
+      .slide-art {
+        min-height: 16rem;
+      }
+
+      .graphic {
+        max-width: 35rem;
+      }
+
+      .deck-footer {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        grid-template-columns: auto minmax(3rem, 1fr) auto;
+        gap: 0.55rem;
+        padding: 0.7rem 0.2rem 0.25rem;
+        background: linear-gradient(180deg, transparent, var(--bg) 25%);
+      }
+
+      .clock-readout {
+        display: grid;
+        justify-items: end;
+        gap: 0.05rem;
+      }
+    }
+
+    @media (max-height: 700px) and (min-width: 781px) {
+      html,
+      body {
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+
+      .app-shell {
+        height: auto;
+        min-height: 700px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .control-button {
+        min-width: 2.35rem;
+        min-height: 2.55rem;
+        padding: 0.42rem;
+      }
+
+      .control-button span {
+        display: none;
+      }
+
+      .control-button svg {
+        width: 1.1rem;
+        height: 1.1rem;
+      }
+
+      .control-bar {
+        padding: 0.27rem;
+      }
+
+      .slide {
+        padding: 1rem;
+      }
+
+      .phase-label {
+        margin-bottom: 0.7rem;
+      }
+
+      .slide-lede {
+        margin-top: 0.7rem;
+        font-size: 0.93rem;
+      }
+
+      .point-list li {
+        font-size: 0.84rem;
+      }
+
+      .speaker-notes {
+        margin-top: 0.85rem;
+      }
+
+      .slide-art {
+        min-height: 14rem;
+      }
+
+      .graphic {
+        padding: 0.85rem;
+        border-radius: 1rem;
+      }
+
+      .architecture-flow {
+        grid-template-columns: 1fr;
+        gap: 0.28rem;
+      }
+
+      .flow-node {
+        min-height: 3.4rem;
+        grid-template-columns: 2.1rem 1fr;
+        justify-items: start;
+        text-align: left;
+      }
+
+      .flow-node small {
+        grid-column: 2;
+      }
+
+      .flow-arrow {
+        line-height: 0.8;
+        transform: rotate(90deg);
+      }
+
+      .journey {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .radar-wrap {
+        grid-template-columns: 1fr;
+      }
+
+      .metric-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 1ms !important;
+      }
+
+      .deck-stage {
+        perspective: none;
+      }
+
+      .slide {
+        animation: none;
+        transform: none;
+      }
+
+      .control-button:hover:not(:disabled) {
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-lockup" aria-label="VolleyMaster CS50 Final Project">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="12" stroke="currentColor" stroke-width="1.4"></circle>
+            <path d="M4.8 12.4c6.7 1.1 12.4 4.8 16 10.4M10.1 5.3c3.1 5.8 7.8 10.4 14.5 13.2M19.2 4.8c-1.7 6.7-1.1 13 1.6 19.1M5.2 20.2c6.3-3.5 12.7-4.4 21.5-2.1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"></path>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">VolleyMaster</span>
+          <span class="brand-edition">CS50 Final Project · PechaKucha</span>
+        </div>
+      </div>
+
+      <nav class="control-bar" aria-label="演示控制">
+        <button class="control-button" id="previous-button" type="button" aria-label="上一页" title="上一页 ←">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          <span>上一页</span>
+        </button>
+        <button class="control-button is-primary" id="play-button" type="button" aria-label="暂停演示" title="暂停 / 继续 Space">
+          <svg id="play-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 4.8v10.4M13 4.8v10.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
+          <span id="play-label">暂停</span>
+        </button>
+        <button class="control-button" id="next-button" type="button" aria-label="下一页" title="下一页 →">
+          <span>下一页</span>
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7.5 4 6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </button>
+        <span class="control-divider" aria-hidden="true"></span>
+        <button class="control-button" id="notes-button" type="button" aria-label="显示演讲者备注" aria-pressed="false" title="演讲者备注 N">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 4.5h12M4 8.5h12M4 12.5h7M3.5 2.5h13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-6l-4.5 3v-3h-2.5a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          <span>备注 N</span>
+        </button>
+        <button class="control-button" id="reset-button" type="button" aria-label="重置当前页计时" title="重置当前页计时 R">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.3 8A6.2 6.2 0 1 1 4 11M4.1 3.8v4.5h4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          <span>重置</span>
+        </button>
+        <button class="control-button" id="fullscreen-button" type="button" aria-label="进入全屏" title="全屏">
+          <svg id="fullscreen-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 3.5H3.5V7M13 3.5h3.5V7M16.5 13v3.5H13M7 16.5H3.5V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          <span id="fullscreen-label">全屏</span>
+        </button>
+      </nav>
+    </header>
+
+    <main class="deck-stage" id="deck-stage" aria-label="PechaKucha 演示内容">
+      <div id="slide-mount"></div>
+    </main>
+
+    <footer class="deck-footer" aria-label="演示进度">
+      <div class="page-readout">
+        <strong id="page-current">01</strong>
+        <span>/ 20</span>
+      </div>
+      <div class="timeline" id="timeline" role="progressbar" aria-label="演示总进度" aria-valuemin="0" aria-valuemax="400" aria-valuenow="0">
+        <div class="timeline-fill" id="timeline-fill"></div>
+      </div>
+      <div class="clock-readout">
+        <strong id="slide-clock">00:20</strong>
+        <span id="elapsed-clock">00:00 / 06:40</span>
+      </div>
+    </footer>
+  </div>
+  <p class="sr-only" id="live-status" aria-live="polite">演示已开始，第 1 页，共 20 页。</p>
+  <noscript>此演示页需要浏览器启用 JavaScript。页面无外部库或网络依赖。</noscript>
+
+  <template id="visual-01">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Match center · live</span>
+        <span class="pill pill-cyan"><i class="signal-dot"></i> Demo mode</span>
+      </div>
+      <div class="hero-score">
+        <div class="hero-team">
+          <span class="red">RED TEAM</span>
+          <strong class="red">24</strong>
+          <span>HOME · A</span>
+        </div>
+        <div class="versus">VS</div>
+        <div class="hero-team">
+          <span class="blue">BLUE TEAM</span>
+          <strong class="blue">22</strong>
+          <span>AWAY · B</span>
+        </div>
+      </div>
+      <div class="hero-bottom">
+        <span class="micro-label">SETS <strong class="mono">1 : 0</strong></span>
+        <strong>00:18:42</strong>
+      </div>
+      <div class="court-mark" aria-hidden="true"></div>
+    </div>
+  </template>
+
+  <template id="visual-02">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Before · scattered workflow</span>
+        <span class="pill pill-red">4 separate tasks</span>
+      </div>
+      <div class="fragment-grid">
+        <div class="fragment-card"><span class="micro-label red">SCORE</span><strong>纸上计分</strong><small>比分容易漏记</small></div>
+        <div class="fragment-card"><span class="micro-label blue">ROTATION</span><strong>轮转表</strong><small>站位靠人工核对</small></div>
+        <div class="fragment-card"><span class="micro-label yellow">LIBERO</span><strong>自由人规则</strong><small>换回时机易混淆</small></div>
+        <div class="fragment-card"><span class="micro-label cyan">RULEBOOK</span><strong>规则查询</strong><small>比赛中翻找费时</small></div>
+      </div>
+      <span class="broken-connector" aria-hidden="true">×</span>
+    </div>
+  </template>
+
+  <template id="visual-03">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Application architecture</span>
+        <span class="pill pill-cyan">8 SQLite tables</span>
+      </div>
+      <div class="architecture-flow">
+        <div class="flow-node"><span class="flow-mark">01</span><strong>HTML · CSS · JS</strong><small>页面与交互</small></div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="flow-node"><span class="flow-mark">02</span><strong>Fetch · DOM</strong><small>JSON 请求与更新</small></div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="flow-node"><span class="flow-mark">03</span><strong>Flask</strong><small>路由与业务规则</small></div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="flow-node"><span class="flow-mark">04</span><strong>SQLite</strong><small>关系数据与事件</small></div>
+      </div>
+      <div class="table-chips" aria-label="数据库表">
+        <span>teams</span><span>players</span><span>coaches</span><span>rules</span>
+        <span>matches</span><span>score_events</span><span>match_lineups</span><span>libero_events</span>
+      </div>
+    </div>
+  </template>
+
+  <template id="visual-04">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Roster · lineup</span>
+        <span class="pill pill-cyan">Auto lineup ready</span>
+      </div>
+      <div class="roster-layout">
+        <div>
+          <span class="micro-label">TEAM ROSTER</span>
+          <div class="roster-list" style="margin-top:0.45rem">
+            <div class="roster-row"><span class="player-badge">07</span><strong>林晨 · Setter</strong></div>
+            <div class="roster-row"><span class="player-badge">12</span><strong>许安 · Outside</strong></div>
+            <div class="roster-row"><span class="player-badge">03</span><strong>周宁 · Libero</strong></div>
+            <div class="roster-row"><span class="player-badge">18</span><strong>陈杰 · Middle</strong></div>
+          </div>
+        </div>
+        <div>
+          <span class="micro-label">STARTING SIX</span>
+          <div class="position-grid">
+            <span class="position-cell">4 · OH</span><span class="position-cell">3 · MB</span>
+            <span class="position-cell">5 · OH</span><span class="position-cell">2 · OP</span>
+            <span class="position-cell">6 · L</span><span class="position-cell">1 · S</span>
+          </div>
+        </div>
+      </div>
+      <div class="soft-divider" style="margin:1rem 0 0.7rem"></div>
+      <div class="table-chips"><span>CREATE</span><span>UPDATE</span><span>DELETE</span><span>POSITION</span><span>COACH</span></div>
+    </div>
+  </template>
+
+  <template id="visual-05">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Court view · overhead</span>
+        <span class="pill pill-cyan">Clockwise ↻</span>
+      </div>
+      <div class="court-pair">
+        <div class="court-card">
+          <div class="court-title"><span>RED SIDE</span><span class="red">A</span></div>
+          <div class="court-grid"><span>4</span><span>3</span><span>2</span><span>5</span><span>6</span><span>1</span></div>
+          <div class="court-arrow">4 → 3 → 2 → 1 → 6 → 5</div>
+        </div>
+        <div class="court-card">
+          <div class="court-title"><span>BLUE SIDE</span><span class="blue">B</span></div>
+          <div class="court-grid"><span>2</span><span>3</span><span>4</span><span>1</span><span>6</span><span>5</span></div>
+          <div class="court-arrow">镜像视角 · 独立站位</div>
+        </div>
+      </div>
+      <div class="table-chips"><span>CSS GRID</span><span>SWAP SIDES</span><span>SUBSTITUTE</span><span>LOCK LINEUP</span></div>
+    </div>
+  </template>
+
+  <template id="visual-06">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Live scoreboard</span>
+        <span class="pill pill-cyan"><i class="signal-dot"></i> LIVE</span>
+      </div>
+      <div class="scoreboard-visual">
+        <div class="score-team"><span class="red">RED · A</span><strong class="red">18</strong></div>
+        <div class="score-divider">:</div>
+        <div class="score-team"><span class="blue">BLUE · B</span><strong class="blue">16</strong></div>
+      </div>
+      <div class="scoreboard-meta">
+        <span>局分 <strong>1 : 0</strong></span>
+        <span>第 2 局</span>
+        <strong>00:13:08</strong>
+      </div>
+      <div class="table-chips"><span>UNDO</span><span>SWAP SIDES</span><span>RESET</span><span>TIMER</span></div>
+    </div>
+  </template>
+
+  <template id="visual-07">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Best of three</span>
+        <span class="pill pill-cyan">First to 2 sets</span>
+      </div>
+      <div class="set-rule-grid">
+        <div class="rule-card"><span class="micro-label">SET 01</span><strong class="big-number">25</strong><small>至少领先 2 分</small></div>
+        <div class="rule-card"><span class="micro-label">SET 02</span><strong class="big-number">25</strong><small>至少领先 2 分</small></div>
+        <div class="rule-card"><span class="micro-label">SET 03</span><strong class="big-number">15</strong><small>至少领先 2 分</small></div>
+      </div>
+      <div class="rule-footer"><strong class="cyan">MATCH POINT</strong>　赢下两局 → 终局状态</div>
+    </div>
+  </template>
+
+  <template id="visual-08">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Service tracking</span>
+        <span class="pill pill-blue">ROUND 03 / 06</span>
+      </div>
+      <div class="service-current">
+        <span class="service-ball">A1</span>
+        <div><span class="micro-label cyan">CURRENT SERVER</span><strong>林晨 · 1 号位</strong></div>
+        <span class="pill pill-cyan" style="margin-left:auto">连得 2 分</span>
+      </div>
+      <div class="round-strip">
+        <span class="round-cell"><small>ROUND</small>01</span>
+        <span class="round-cell"><small>ROUND</small>02</span>
+        <span class="round-cell is-current"><small>NOW</small>03</span>
+        <span class="round-cell"><small>ROUND</small>04</span>
+        <span class="round-cell"><small>ROUND</small>05</span>
+        <span class="round-cell"><small>ROUND</small>06</span>
+      </div>
+      <div class="exit-score-row"><span>红队退出分 <strong class="red">18</strong></span><span>蓝队退出分 <strong class="blue">16</strong></span></div>
+    </div>
+  </template>
+
+  <template id="visual-09">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Libero control</span>
+        <span class="pill pill-cyan">BACK ROW ONLY</span>
+      </div>
+      <div class="libero-flow">
+        <div class="libero-person"><span class="player-badge">12</span><strong>后排球员</strong><small>正常轮转</small></div>
+        <span class="libero-arrow">⇄</span>
+        <div class="libero-person active"><span class="player-badge">03</span><strong class="cyan">自由人</strong><small>后排替换</small></div>
+        <span class="libero-arrow">⇄</span>
+        <div class="libero-person"><span class="player-badge">12</span><strong>对应换回</strong><small>满足回合间隔</small></div>
+      </div>
+      <div class="rule-pills"><span class="pill pill-red">不能进入前排</span><span class="pill pill-red">不能发球</span><span class="pill">记录替换对象</span><span class="pill">记录回合数</span></div>
+    </div>
+  </template>
+
+  <template id="visual-10">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Referee prompt · example</span>
+        <span class="pill yellow">NON-BLOCKING</span>
+      </div>
+      <div class="warning-card">
+        <div class="warning-head"><span class="warning-symbol">!</span><span>轮转位置需要核对</span></div>
+        <p>自由人当前位于前排 3 号位，请确认阵容或进行换人。</p>
+        <div class="warning-footer"><i class="signal-dot" style="background:var(--accent-yellow);box-shadow:none"></i> 提示裁判核对 · 计分仍可继续</div>
+      </div>
+      <div class="table-chips"><span>位置异常</span><span>状态提示</span><span>继续比赛</span></div>
+    </div>
+  </template>
+
+  <template id="visual-11">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Rules reference</span>
+        <span class="pill pill-cyan">PAGED RESULTS</span>
+      </div>
+      <div class="search-box"><span class="search-glyph">⌕</span><span>rotation order</span><span class="pill" style="margin-left:auto">SEARCH</span></div>
+      <div class="search-pipeline">
+        <div class="pipeline-node"><strong class="cyan">HASH INDEX</strong><small>字符 gram 候选</small></div>
+        <span class="pipeline-arrow">→</span>
+        <div class="pipeline-node"><strong>INTERSECT</strong><small>缩小规则范围</small></div>
+        <span class="pipeline-arrow">→</span>
+        <div class="pipeline-node"><strong class="blue">SQL LIKE</strong><small>通配符回退</small></div>
+      </div>
+      <div class="table-chips"><span>标题</span><span>正文</span><span>类别</span><span>分页浏览</span><span>FIVB PDF</span></div>
+    </div>
+  </template>
+
+  <template id="visual-12">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Player report</span>
+        <span class="pill pill-cyan">CHART.JS · RADAR</span>
+      </div>
+      <div class="radar-wrap">
+        <svg class="radar-chart" viewBox="0 0 240 200" role="img" aria-label="扣球、发球、拦网、防守和失误五维雷达图">
+          <polygon class="radar-grid" points="120,27 188,77 162,157 78,157 52,77"></polygon>
+          <polygon class="radar-grid" points="120,50 168,85 150,141 90,141 72,85"></polygon>
+          <polygon class="radar-grid" points="120,73 148,93 138,125 102,125 92,93"></polygon>
+          <path class="radar-axis" d="M120 100V27M120 100l68-23M120 100l42 57M120 100l-42 57M120 100 52 77"></path>
+          <polygon class="radar-shape" points="120,40 174,82 151,142 93,137 78,86"></polygon>
+          <circle class="radar-point" cx="120" cy="40" r="4"></circle>
+          <circle class="radar-point" cx="174" cy="82" r="4"></circle>
+          <circle class="radar-point" cx="151" cy="142" r="4"></circle>
+          <circle class="radar-point" cx="93" cy="137" r="4"></circle>
+          <circle class="radar-point" cx="78" cy="86" r="4"></circle>
+          <text class="radar-label" x="120" y="16" text-anchor="middle">扣球</text>
+          <text class="radar-label" x="194" y="76" text-anchor="start">发球</text>
+          <text class="radar-label" x="168" y="174" text-anchor="middle">拦网</text>
+          <text class="radar-label" x="72" y="174" text-anchor="middle">防守</text>
+          <text class="radar-label" x="43" y="76" text-anchor="end">失误</text>
+        </svg>
+        <div class="metric-list">
+          <div class="metric-line"><span>扣球</span><strong>18</strong></div>
+          <div class="metric-line"><span>发球</span><strong>09</strong></div>
+          <div class="metric-line"><span>拦网</span><strong>06</strong></div>
+          <div class="metric-line"><span>防守</span><strong>14</strong></div>
+          <div class="metric-line"><span>失误</span><strong>03</strong></div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="visual-13">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Match history</span>
+        <span class="pill pill-cyan">SQL JOIN · PAGE 1</span>
+      </div>
+      <div class="history-layout">
+        <div class="history-table">
+          <div class="history-row active"><span class="mono">#042</span><strong>RED vs BLUE</strong><span>2 : 1</span></div>
+          <div class="history-row"><span class="mono">#041</span><strong>Falcons vs Storm</strong><span>2 : 0</span></div>
+          <div class="history-row"><span class="mono">#040</span><strong>North vs South</strong><span>1 : 2</span></div>
+          <div class="history-row"><span class="mono">#039</span><strong>RED vs Falcons</strong><span>2 : 0</span></div>
+          <div class="pill" style="justify-content:center">← 1 / 4 →</div>
+        </div>
+        <div class="history-detail">
+          <span class="micro-label cyan">MATCH #042 · DETAIL</span>
+          <div class="event-list">
+            <span class="event-item">比分与局分</span>
+            <span class="event-item">得分事件与球员</span>
+            <span class="event-item">首发阵容快照</span>
+            <span class="event-item">发球与自由人记录</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="visual-14">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Score event trend</span>
+        <span class="pill pill-blue">CUMULATIVE SCORE</span>
+      </div>
+      <svg class="trend-chart" viewBox="0 0 520 260" role="img" aria-label="红蓝双方按得分事件累计变化的比分趋势图">
+        <path class="chart-grid-line" d="M48 35H500M48 80H500M48 125H500M48 170H500M48 215H500"></path>
+        <path class="chart-grid-line" d="M48 25V220M160 25V220M273 25V220M386 25V220M500 25V220"></path>
+        <polyline class="chart-line-red" points="48,207 92,196 136,180 180,168 224,145 268,130 312,109 356,92 400,72 444,56 500,42"></polyline>
+        <polyline class="chart-line-blue" points="48,207 92,199 136,188 180,178 224,164 268,149 312,142 356,128 400,116 444,97 500,88"></polyline>
+        <circle class="chart-point-red" cx="500" cy="42" r="4"></circle>
+        <circle class="chart-point-blue" cx="500" cy="88" r="4"></circle>
+      </svg>
+      <div class="chart-legend"><span><i class="legend-dot" style="background:var(--accent-red)"></i>红队</span><span><i class="legend-dot" style="background:var(--accent-blue)"></i>蓝队</span><span>按事件累计</span></div>
+    </div>
+  </template>
+
+  <template id="visual-15">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Match event export</span>
+        <span class="pill pill-cyan">ONE CLICK</span>
+      </div>
+      <div class="csv-file">
+        <span class="csv-icon">CSV</span>
+        <span><strong>match-042-events.csv</strong><small>得分、队伍、球员与时间戳</small></span>
+        <span class="download-mark">↓</span>
+      </div>
+      <div class="csv-preview">
+        <div><span>timestamp</span><span>team</span><span>event</span><span>set</span></div>
+        <div><span>18:42:10</span><span>RED</span><span>spike_score</span><span>2</span></div>
+        <div><span>18:42:24</span><span>BLUE</span><span>block_score</span><span>2</span></div>
+        <div><span>18:42:39</span><span>RED</span><span>serve_score</span><span>2</span></div>
+      </div>
+      <div class="table-chips"><span>UTF-8 CSV</span><span>PER MATCH</span><span>ARCHIVE READY</span></div>
+    </div>
+  </template>
+
+  <template id="visual-16">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Engineering highlights</span>
+        <span class="pill pill-cyan">CS50 · PYTHON · SQL</span>
+      </div>
+      <div class="engineering-grid">
+        <div class="eng-card"><span class="eng-mark">UNDO</span><strong>deque 快照栈</strong><small>每场最多 50 个状态</small></div>
+        <div class="eng-card"><span class="eng-mark">SQL</span><strong>参数化查询</strong><small>数据与 SQL 分离</small></div>
+        <div class="eng-card"><span class="eng-mark">INDEX</span><strong>查询索引</strong><small>覆盖名单与事件路径</small></div>
+        <div class="eng-card"><span class="eng-mark">OFFLINE</span><strong>Service Worker</strong><small>缓存页面与资源</small></div>
+        <div class="eng-card"><span class="eng-mark">TEST</span><strong>8 项单元测试</strong><small>规则、轮转与 API</small></div>
+        <div class="eng-card"><span class="eng-mark">LOCK</span><strong>并发保护</strong><small>撤销状态受锁保护</small></div>
+      </div>
+    </div>
+  </template>
+
+  <template id="visual-17">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Interface · feedback</span>
+        <span class="pill pill-cyan">LIGHT / DARK</span>
+      </div>
+      <div class="ui-demo-layout">
+        <div>
+          <div class="flip-card"><strong>24</strong><small>3D SCORE FLIP</small></div>
+          <div class="confetti-sample" aria-hidden="true">
+            <i style="--confetti:var(--accent-red);--tilt:-20deg"></i>
+            <i style="--confetti:var(--accent-cyan);--tilt:18deg"></i>
+            <i style="--confetti:var(--accent-yellow);--tilt:-8deg"></i>
+            <i style="--confetti:var(--accent-blue);--tilt:28deg"></i>
+            <i style="--confetti:var(--accent-red);--tilt:12deg"></i>
+            <i style="--confetti:var(--accent-cyan);--tilt:-26deg"></i>
+          </div>
+        </div>
+        <div class="theme-grid">
+          <div class="theme-card"><strong>主题切换</strong><span class="theme-swatches"><i style="--swatch:#0b1115"></i><i style="--swatch:#eef5f5"></i></span></div>
+          <div class="theme-card"><strong>PWA 缓存</strong><span class="pill pill-cyan">READY</span></div>
+          <div class="theme-card"><strong>减少动态效果</strong><span class="pill">RESPECTED</span></div>
+        </div>
+      </div>
+      <div class="table-chips"><span>REDUCED MOTION</span><span>OFFLINE READ</span><span>FINAL WHISTLE → CONFETTI</span></div>
+    </div>
+  </template>
+
+  <template id="visual-18">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Graceful failure</span>
+        <span class="pill pill-cyan">RECOVERABLE STATES</span>
+      </div>
+      <div class="robust-grid">
+        <div class="robust-card"><span class="error-number">404</span><strong>页面未找到</strong><small>返回首页或常用页面</small></div>
+        <div class="robust-card"><span class="error-number warn">500</span><strong>服务暂时出错</strong><small>说明情况并提供去向</small></div>
+        <div class="robust-card"><span class="micro-label cyan">API</span><strong>JSON 错误对象</strong><small>状态码与说明给前端</small></div>
+        <div class="robust-card"><span class="micro-label blue">EMPTY</span><strong>零统计回退</strong><small>显示空状态，不绘制空雷达</small></div>
+      </div>
+    </div>
+  </template>
+
+  <template id="visual-19">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">Live demo checklist</span>
+        <span class="pill pill-cyan">7 STEPS · ONE MATCH</span>
+      </div>
+      <div class="journey">
+        <div class="journey-step"><b>01</b><span>建立球队</span></div>
+        <div class="journey-step"><b>02</b><span>智能布阵</span></div>
+        <div class="journey-step"><b>03</b><span>锁定首发</span></div>
+        <div class="journey-step"><b>04</b><span>开始计分</span></div>
+        <div class="journey-step"><b>05</b><span>触发自由人提示</span></div>
+        <div class="journey-step"><b>06</b><span>完成比赛与撒花</span></div>
+        <div class="journey-step"><b>07</b><span>查看历史趋势</span></div>
+        <div class="journey-step"><b>↗</b><span>结束演示</span></div>
+      </div>
+      <div class="rule-footer">Roster → Rotation → Scoreboard → History</div>
+    </div>
+  </template>
+
+  <template id="visual-20">
+    <div class="graphic">
+      <div class="graphic-header">
+        <span class="graphic-label">VolleyMaster · next serve</span>
+        <span class="pill pill-cyan">THANK YOU</span>
+      </div>
+      <div class="closing-mark">
+        <div class="closing-score"><span>VM</span><i class="closing-orbit"></i></div>
+      </div>
+      <div class="hero-bottom">
+        <span class="micro-label">BUILT FOR THE NEXT RALLY</span>
+        <strong class="cyan">CS50 · 2026</strong>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const SLIDE_DURATION_MS = 20_000;
+      const TOTAL_DURATION_MS = SLIDE_DURATION_MS * 20;
+
+      const slides = [
+        {
+          phase: "01 · THE PROJECT",
+          title: "VolleyMaster",
+          lede: "全栈排球赛事管理系统 · CS50 Final Project",
+          points: [
+            "把球队、轮转、计分、规则和历史记录放进同一套工作流",
+            "面向教练与裁判的浏览器端比赛工作台",
+            "20 页 × 20 秒，带你看完整场比赛"
+          ],
+          notes: "大家好，这是 VolleyMaster，一个围绕排球比赛流程构建的全栈赛事管理系统。我会从比赛前的名单与站位开始，依次展示实时计分、规则处理和赛后数据。",
+          visual: "visual-01"
+        },
+        {
+          phase: "02 · THE PROBLEM",
+          title: "比赛信息分散，临场就容易出错",
+          lede: "计分、轮转、自由人规则与规则查询，常常各自留在不同工具里。",
+          points: [
+            "纸上记分和局分，容易漏记或难以回查",
+            "轮转位置与发球顺序需要人工反复核对",
+            "自由人换回条件和规则条文不容易及时确认",
+            "赛后统计还要重新整理数据"
+          ],
+          notes: "排球比赛里，比分只是信息的一部分。发球轮次、场上站位和自由人的替换也需要同步维护。分散记录让裁判和教练在关键回合容易分心。",
+          visual: "visual-02"
+        },
+        {
+          phase: "03 · ARCHITECTURE",
+          title: "浏览器到数据库，职责清晰",
+          lede: "轻量的前端负责交互，Flask 处理业务规则，SQLite 保存比赛状态。",
+          points: [
+            "HTML、CSS、原生 JavaScript 呈现页面",
+            "Fetch API 请求 Flask JSON 接口，再更新 DOM",
+            "SQLite 通过 8 张关系表保存球队、比赛和事件",
+            "Jinja 模板由 Flask 渲染，沿用简单直接的项目结构"
+          ],
+          notes: "前端用 Fetch 发送计分、计时和阵容请求。Flask 校验比赛规则并读写 SQLite。数据库用八张表分别保存球队、球员、教练、规则、比赛、比分事件、首发快照和自由人事件。",
+          visual: "visual-03"
+        },
+        {
+          phase: "04 · TEAM MANAGEMENT",
+          title: "从球队名单开始准备比赛",
+          lede: "球队资料、球员位置、教练与首发阵容在同一处维护。",
+          points: [
+            "球队、球员与教练支持新增、查看、编辑和删除",
+            "记录号码、位置、队长、自由人与替补状态",
+            "按球员位置生成智能首发建议",
+            "确认名单后可进入轮转页锁定阵容"
+          ],
+          notes: "每场比赛先从球队与球员名单开始。位置和自由人身份会影响可选阵容，也会被后续轮转和计分流程复用。自动布阵减少重复选择，教练仍可手动调整。",
+          visual: "visual-04"
+        },
+        {
+          phase: "05 · COURT ROTATION",
+          title: "俯视双半场，轮转一目了然",
+          lede: "把六个位置放进球场格子，直接观察双方阵容的变化。",
+          points: [
+            "CSS Grid 绘制两侧六人站位",
+            "左右半场各自使用镜像视角",
+            "得分权转换时按顺时针轮转",
+            "支持替补换人、换位与首发锁定"
+          ],
+          notes: "轮转页让两队都以俯视方式显示，避免只看一边时混淆左右。场上球员随着轮次顺时针移动，替补可以换入，锁定的六人首发会用于后续发球人核对。",
+          visual: "visual-05"
+        },
+        {
+          phase: "06 · LIVE SCOREBOARD",
+          title: "比分、局分与时间同步呈现",
+          lede: "裁判可以在同一个计分板完成比赛中的常用操作。",
+          points: [
+            "大比分和局分分别显示",
+            "比赛计时器可开始、暂停与重置",
+            "支持撤销上一笔计分、换边与重置比赛",
+            "键盘快捷键帮助裁判快速加分"
+          ],
+          notes: "计分板是比赛的主要操作界面。比分变化会同步更新局分、发球状态与事件记录。撤销用于纠正刚才的误操作，换边和重置也都有明确控制。",
+          visual: "visual-06"
+        },
+        {
+          phase: "07 · SCORING RULES",
+          title: "三局两胜，比分规则自动判定",
+          lede: "普通局与决胜局使用不同目标分，所有局都要求领先两分。",
+          points: [
+            "前两局先到 25 分并领先至少 2 分",
+            "第三局先到 15 分并领先至少 2 分",
+            "出现平分时继续比赛，直到形成两分差",
+            "先赢两局的一方获胜，比赛进入终局"
+          ],
+          notes: "得分接口根据当前局数判断目标分，并检查两分领先条件。赢下一局后更新局分，赢满两局则完成比赛。比分达到赛点但尚未满足条件时，比赛仍会继续。",
+          visual: "visual-07"
+        },
+        {
+          phase: "08 · SERVICE TRACKING",
+          title: "发球轮次和退出分数都有记录",
+          lede: "当前发球人提示与六轮记录面板帮助核对比赛上下文。",
+          points: [
+            "顶部信息条显示当前发球人和连得分数",
+            "六轮面板展示双方轮次变化",
+            "记录两队最近的退出分数",
+            "锁定首发后可提示位置与发球顺序不符"
+          ],
+          notes: "服务状态从轮转次数和锁定阵容推导当前发球轮次。计分事件会留下发球人、服务轮次和退出分数等信息，赛后也能在比赛详情里查到。",
+          visual: "visual-08"
+        },
+        {
+          phase: "09 · LIBERO MANAGEMENT",
+          title: "把自由人规则放进换人流程",
+          lede: "替换关系和回合间隔被记录下来，便于当场核对和赛后追溯。",
+          points: [
+            "自由人只可在后排活动，不能发球",
+            "控制表选择自由人及其对应替换球员",
+            "换回原球员前检查回合间隔",
+            "按局记录进出场与替换对象"
+          ],
+          notes: "自由人不是普通替补。系统按当前局记录替换对象和回合数，验证自由人的位置与发球资格，也检查对应球员何时可以换回。",
+          visual: "visual-09"
+        },
+        {
+          phase: "10 · NON-BLOCKING WARNING",
+          title: "发现违规风险，先提醒裁判",
+          lede: "黄色提示给出核对线索，错误不会让比赛操作突然中断。",
+          points: [
+            "例子：自由人当前位于前排 3 号位",
+            "状态区解释需要检查的位置问题",
+            "裁判可以确认轮转或处理换人",
+            "提示是非阻断警告，计分仍可继续"
+          ],
+          notes: "演示时可以把自由人放到一个不符合规则的位置，观察黄色提示。这个状态帮助裁判发现风险，但不锁住计分流程，是否继续由现场裁判判断。",
+          visual: "visual-10"
+        },
+        {
+          phase: "11 · RULE SEARCH",
+          title: "规则检索先建候选，再精确匹配",
+          lede: "内存索引缩小普通搜索范围，必要时由 SQLite LIKE 兜底。",
+          points: [
+            "启动时把规则载入内存哈希索引",
+            "按字符 gram 交集筛出候选规则",
+            "通配符查询走参数化 SQL LIKE 回退",
+            "标题、正文和类别搜索结果支持分页"
+          ],
+          notes: "规则搜索的内存索引把查询拆成单字符和相邻字符 gram，再合并候选项并核对完整文本。包含 SQL 通配符的查询走参数化 LIKE 路径，结果仍然分页展示。",
+          visual: "visual-11"
+        },
+        {
+          phase: "12 · PLAYER ANALYTICS",
+          title: "五维雷达图呈现球员事件",
+          lede: "把比赛中记录的关键动作汇总成易读的个人报告。",
+          points: [
+            "Chart.js 雷达图显示五类事件数量",
+            "扣球、发球、拦网、防守与失误分轴呈现",
+            "球员报告同时显示每项原始计数",
+            "统计为零时显示空状态，不绘制空图"
+          ],
+          notes: "球员统计来自比分事件中关联到该球员的记录。图表包含扣球、发球、拦网、防守救球和失误五项。没有事件时，页面显示暂无足够数据并保留零值统计。",
+          visual: "visual-12"
+        },
+        {
+          phase: "13 · MATCH HISTORY",
+          title: "从历史列表进入比赛细节",
+          lede: "JOIN 汇总双方队名与比分，再逐页查看已记录的比赛。",
+          points: [
+            "历史列表显示两队、局分、状态和事件数",
+            "SQL JOIN 关联比赛、队伍和得分事件",
+            "每页最多显示 20 场比赛",
+            "详情页还原事件、首发、发球与自由人记录"
+          ],
+          notes: "历史中心先呈现分页比赛列表。打开某场比赛后，可以检查比分事件、保存的首发阵容、发球轮次和自由人替换。记录使赛后复盘不只依赖最终比分。",
+          visual: "visual-13"
+        },
+        {
+          phase: "14 · SCORE TREND",
+          title: "沿着事件看比分如何拉开",
+          lede: "折线图按得分顺序累计红蓝双方比分，呈现比赛走势。",
+          points: [
+            "Chart.js 读取比赛得分事件生成折线图",
+            "横轴按记录顺序推进，纵轴展示累计比分",
+            "红蓝线沿用双方配色",
+            "深色与浅色主题使用对应图表颜色"
+          ],
+          notes: "趋势图按比赛事件的时间顺序累计每队得分。它让比分变化过程可见，帮助复盘关键追分与拉开差距的阶段。颜色随主题切换保持足够的区分度。",
+          visual: "visual-14"
+        },
+        {
+          phase: "15 · CSV EXPORT",
+          title: "比赛事件可以带走和再利用",
+          lede: "按比赛导出 CSV，为复盘、归档或后续分析留出入口。",
+          points: [
+            "历史详情提供单场比赛的导出入口",
+            "导出记录包含时间、球队与事件信息",
+            "CSV 可用常见表格工具打开",
+            "减少手工复制比赛记录的步骤"
+          ],
+          notes: "导出接口把单场比赛事件整理为 CSV 文件并返回下载。球队、事件类型和时间等字段可以用于归档，也可以交给其他表格工具继续分析。",
+          visual: "visual-15"
+        },
+        {
+          phase: "16 · ENGINEERING",
+          title: "工程选择服务于可靠的比赛记录",
+          lede: "在轻量架构里，优先把状态一致性、查询安全和离线读取做好。",
+          points: [
+            "collections.deque 保存每场最多 50 个撤销快照",
+            "参数化查询隔离用户数据与 SQL 语法",
+            "索引覆盖常用队伍、阵容和事件查询",
+            "Service Worker 缓存页面，8 项 unittest 覆盖核心规则"
+          ],
+          notes: "撤销栈按比赛保存在进程内，容量上限为五十份状态快照。数据库查询使用占位符传参，索引服务于常用列表和事件读取，单元测试覆盖计分、轮转、自由人和接口。",
+          visual: "visual-16"
+        },
+        {
+          phase: "17 · EXPERIENCE",
+          title: "反馈及时，视觉保持克制",
+          lede: "比分变化和主题状态提供清楚反馈，离线能力覆盖已缓存内容。",
+          points: [
+            "比分数字使用短暂的 3D 翻转动效",
+            "比赛结束时触发胜利彩带",
+            "支持深浅主题与减少动态效果偏好",
+            "PWA 缓存已访问页面和资源，离线时可读取"
+          ],
+          notes: "主站把 3D 数字翻转限制在比分变化，比赛结束时播放彩带庆祝。深浅主题和减少动态效果设置兼顾不同使用习惯。Service Worker 缓存网页资源供离线阅读，但不会排队同步离线写入。",
+          visual: "visual-17"
+        },
+        {
+          phase: "18 · RESILIENCE",
+          title: "失败状态也告诉用户下一步",
+          lede: "错误、空数据和零统计都有清晰处理，避免页面只留下空白。",
+          points: [
+            "自定义 404 与 500 页面提供常用导航",
+            "API 返回 JSON 错误说明和对应状态码",
+            "没有历史或统计数据时显示空状态",
+            "零统计不绘制无信息雷达图"
+          ],
+          notes: "找不到页面或服务器处理失败时，用户会看到自定义说明和常用导航。API 错误以 JSON 返回。球员没有统计事件时，页面用空状态说明原因，而不是显示误导性的图形。",
+          visual: "visual-18"
+        },
+        {
+          phase: "19 · LIVE DEMO CHECKLIST",
+          title: "七步走完一场比赛演示",
+          lede: "让观众看到从赛前准备、临场操作到赛后复盘的完整闭环。",
+          points: [
+            "建立球队 → 智能布阵 → 锁定首发",
+            "计分并核对轮转、发球状态",
+            "触发自由人提示，说明警告不会阻断计分",
+            "完成决胜局与终局庆祝，再查看历史趋势"
+          ],
+          notes: "现场按顺序创建球队、自动布阵并锁定首发，然后进入计分板。演示一次自由人位置提示，再完成比赛触发终局彩带，最后打开历史详情和趋势图收尾。",
+          visual: "visual-19"
+        },
+        {
+          phase: "20 · NEXT RALLY",
+          title: "让每一场比赛，都留下更好的记录",
+          lede: "VolleyMaster 把比赛中的即时操作，连接到可以回看的数据。",
+          points: [
+            "当前版本覆盖名单、轮转、计分、规则与历史",
+            "未来可扩展多场地赛事排程与团队协作",
+            "也可探索更丰富的统计分析与数据导出",
+            "感谢观看 · CS50 Final Project"
+          ],
+          notes: "VolleyMaster 已经把一场排球比赛从准备到复盘串联起来。后续可以继续扩展多场地排程、协作和分析能力。感谢观看，也感谢 CS50 社区提供的学习机会。",
+          visual: "visual-20"
+        }
+      ];
+
+      const mount = document.getElementById("slide-mount");
+      const pageCurrent = document.getElementById("page-current");
+      const slideClock = document.getElementById("slide-clock");
+      const elapsedClock = document.getElementById("elapsed-clock");
+      const timeline = document.getElementById("timeline");
+      const timelineFill = document.getElementById("timeline-fill");
+      const liveStatus = document.getElementById("live-status");
+      const previousButton = document.getElementById("previous-button");
+      const playButton = document.getElementById("play-button");
+      const playIcon = document.getElementById("play-icon");
+      const playLabel = document.getElementById("play-label");
+      const nextButton = document.getElementById("next-button");
+      const notesButton = document.getElementById("notes-button");
+      const resetButton = document.getElementById("reset-button");
+      const fullscreenButton = document.getElementById("fullscreen-button");
+      const fullscreenLabel = document.getElementById("fullscreen-label");
+
+      let currentSlide = 0;
+      let remainingMs = SLIDE_DURATION_MS;
+      let paused = false;
+      let finished = false;
+      let notesVisible = false;
+      let lastFrame = 0;
+      let lastWholeSecond = -1;
+
+      function createElement(tagName, className, text) {
+        const element = document.createElement(tagName);
+        if (className) {
+          element.className = className;
+        }
+        if (text !== undefined) {
+          element.textContent = text;
+        }
+        return element;
+      }
+
+      function formatTime(milliseconds) {
+        const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000));
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        return String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
+      }
+
+      function formatElapsed(milliseconds) {
+        const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        return String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
+      }
+
+      function getElapsedMs() {
+        return Math.min(
+          TOTAL_DURATION_MS,
+          currentSlide * SLIDE_DURATION_MS + (SLIDE_DURATION_MS - remainingMs)
+        );
+      }
+
+      function announcePage() {
+        liveStatus.textContent =
+          "第 " + (currentSlide + 1) + " 页，共 " + slides.length + " 页。 " + slides[currentSlide].title;
+      }
+
+      function setNotesButtonState() {
+        notesButton.setAttribute("aria-pressed", String(notesVisible));
+        notesButton.setAttribute(
+          "aria-label",
+          notesVisible ? "隐藏演讲者备注" : "显示演讲者备注"
+        );
+        notesButton.classList.toggle("is-active", notesVisible);
+      }
+
+      function renderSlide() {
+        const slideData = slides[currentSlide];
+        const section = createElement("section", "slide");
+        section.setAttribute("aria-labelledby", "slide-title");
+
+        const copy = createElement("div", "slide-copy");
+        const phase = createElement("p", "phase-label", slideData.phase);
+        const title = createElement("h1", "slide-title", slideData.title);
+        title.id = "slide-title";
+        const lede = createElement("p", "slide-lede", slideData.lede);
+        const list = createElement("ul", "point-list");
+
+        slideData.points.forEach((point) => {
+          list.appendChild(createElement("li", "", point));
+        });
+
+        const details = createElement("details", "speaker-notes");
+        details.open = notesVisible;
+        const summary = createElement("summary", "", "演讲者备注");
+        const shortcut = createElement("kbd", "", "N");
+        summary.appendChild(shortcut);
+        details.appendChild(summary);
+        details.appendChild(createElement("p", "", slideData.notes));
+        details.addEventListener("toggle", () => {
+          notesVisible = details.open;
+          setNotesButtonState();
+        });
+
+        copy.append(phase, title, lede, list, details);
+
+        const art = createElement("div", "slide-art");
+        art.setAttribute("aria-hidden", "true");
+        const template = document.getElementById(slideData.visual);
+        if (template && template.content) {
+          art.appendChild(template.content.cloneNode(true));
+        }
+
+        section.append(copy, art);
+        mount.replaceChildren(section);
+        pageCurrent.textContent = String(currentSlide + 1).padStart(2, "0");
+        previousButton.disabled = currentSlide === 0;
+        nextButton.disabled = currentSlide === slides.length - 1 && !finished;
+        setNotesButtonState();
+        announcePage();
+      }
+
+      function updatePlayButton() {
+        const label = paused ? "继续" : "暂停";
+        playLabel.textContent = label;
+        playButton.setAttribute("aria-label", paused ? "继续演示" : "暂停演示");
+        playIcon.innerHTML = paused
+          ? '<path d="m7 4.5 9 5.5-9 5.5V4.5Z" fill="currentColor"></path>'
+          : '<path d="M7 4.8v10.4M13 4.8v10.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>';
+      }
+
+      function updateClock(forceText) {
+        const remainingSeconds = Math.ceil(remainingMs / 1000);
+        const elapsedMs = getElapsedMs();
+        const wholeSecond = Math.floor(remainingMs / 1000);
+
+        if (forceText || wholeSecond !== lastWholeSecond) {
+          slideClock.textContent = formatTime(remainingMs);
+          elapsedClock.textContent = formatElapsed(elapsedMs) + " / 06:40";
+          slideClock.classList.toggle("is-urgent", remainingSeconds <= 5 && !finished);
+          timeline.setAttribute("aria-valuenow", String(Math.floor(elapsedMs / 1000)));
+          lastWholeSecond = wholeSecond;
+        }
+
+        const totalPercent = Math.min(100, (elapsedMs / TOTAL_DURATION_MS) * 100);
+        timelineFill.style.width = totalPercent + "%";
+        updatePlayButton();
+      }
+
+      function moveToSlide(index, shouldPlay) {
+        const nextIndex = Math.max(0, Math.min(slides.length - 1, index));
+        if (nextIndex === currentSlide && !finished) {
+          return;
+        }
+        currentSlide = nextIndex;
+        remainingMs = SLIDE_DURATION_MS;
+        finished = false;
+        if (shouldPlay) {
+          paused = false;
+        }
+        lastWholeSecond = -1;
+        renderSlide();
+        updateClock(true);
+      }
+
+      function previousSlide() {
+        if (currentSlide > 0) {
+          moveToSlide(currentSlide - 1, finished);
+        }
+      }
+
+      function nextSlide() {
+        if (currentSlide < slides.length - 1) {
+          moveToSlide(currentSlide + 1, finished);
+        }
+      }
+
+      function togglePlayback() {
+        if (finished) {
+          remainingMs = SLIDE_DURATION_MS;
+          finished = false;
+          paused = false;
+          lastWholeSecond = -1;
+          liveStatus.textContent = "继续播放最后一页。";
+        } else {
+          paused = !paused;
+          liveStatus.textContent = paused ? "演示已暂停。" : "演示继续。";
+        }
+        updateClock(true);
+      }
+
+      function resetSlideTimer() {
+        remainingMs = SLIDE_DURATION_MS;
+        finished = false;
+        paused = false;
+        lastWholeSecond = -1;
+        nextButton.disabled = currentSlide === slides.length - 1;
+        liveStatus.textContent = "第 " + (currentSlide + 1) + " 页计时已重置为 20 秒。";
+        updateClock(true);
+      }
+
+      function toggleNotes() {
+        notesVisible = !notesVisible;
+        const details = mount.querySelector(".speaker-notes");
+        if (details) {
+          details.open = notesVisible;
+        }
+        setNotesButtonState();
+      }
+
+      function finishDeck() {
+        remainingMs = 0;
+        paused = true;
+        finished = true;
+        nextButton.disabled = true;
+        liveStatus.textContent = "PechaKucha 演示完成，总时长 6 分 40 秒。";
+        updateClock(true);
+      }
+
+      function tick(timestamp) {
+        if (!lastFrame) {
+          lastFrame = timestamp;
+        }
+        const delta = timestamp - lastFrame;
+        lastFrame = timestamp;
+
+        if (!paused && !finished) {
+          remainingMs -= delta;
+          if (remainingMs <= 0) {
+            if (currentSlide < slides.length - 1) {
+              currentSlide += 1;
+              remainingMs = SLIDE_DURATION_MS;
+              lastWholeSecond = -1;
+              renderSlide();
+              updateClock(true);
+            } else {
+              finishDeck();
+            }
+          } else {
+            updateClock(false);
+          }
+        }
+        window.requestAnimationFrame(tick);
+      }
+
+      previousButton.addEventListener("click", previousSlide);
+      nextButton.addEventListener("click", nextSlide);
+      playButton.addEventListener("click", togglePlayback);
+      notesButton.addEventListener("click", toggleNotes);
+      resetButton.addEventListener("click", resetSlideTimer);
+
+      fullscreenButton.addEventListener("click", async () => {
+        try {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen();
+          } else if (document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen();
+          } else {
+            liveStatus.textContent = "当前浏览器不支持全屏模式。";
+          }
+        } catch {
+          liveStatus.textContent = "全屏切换未成功，可使用浏览器菜单进入全屏。";
+        }
+      });
+
+      document.addEventListener("fullscreenchange", () => {
+        const isFullscreen = Boolean(document.fullscreenElement);
+        fullscreenLabel.textContent = isFullscreen ? "退出全屏" : "全屏";
+        fullscreenButton.setAttribute("aria-label", isFullscreen ? "退出全屏" : "进入全屏");
+        fullscreenButton.title = isFullscreen ? "退出全屏" : "进入全屏";
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) {
+          return;
+        }
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          target.closest("input, textarea, select, [contenteditable='true']")
+        ) {
+          return;
+        }
+        if (event.key === " " && target instanceof HTMLElement && target.closest("button, summary, a")) {
+          return;
+        }
+
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          previousSlide();
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          nextSlide();
+        } else if (event.key === " ") {
+          event.preventDefault();
+          togglePlayback();
+        } else if (event.key.toLowerCase() === "r") {
+          resetSlideTimer();
+        } else if (event.key.toLowerCase() === "n") {
+          toggleNotes();
+        }
+      });
+
+      renderSlide();
+      updateClock(true);
+      window.requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

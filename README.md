@@ -11,6 +11,16 @@
 
 [Watch the VolleyMaster video demo](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
 
+[Interactive Demo Presentation](docs/demo.html)
+
+The GitHub web view displays this HTML file as source. To run the interactive presentation locally, clone the repository and double-click `docs/demo.html`, or start a static server from the project root:
+
+```bash
+python -m http.server 8000
+```
+
+Then open `http://127.0.0.1:8000/docs/demo.html`.
+
 Replace `YOUR_VIDEO_ID` with the public or unlisted CS50 project video before submission.
 
 ## Project Overview
@@ -248,6 +258,8 @@ python app.py
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000) on the computer running the server. The database file is stored beside the Python files.
 
+The Flask app does not expose the `docs/` directory, so `http://127.0.0.1:5000/docs/demo.html` is unavailable. Open `docs/demo.html` directly or use the static-server instructions above.
+
 ### 5. Run the unit tests
 
 ```bash
@@ -274,6 +286,7 @@ Restart the server, find the host computer's LAN IP address, then open `http://<
 4. **3D score animation and keyboard input** — Open `/scoreboard` and award a point with the on-screen controls or `A` and `L`. The changing numeral flips vertically when reduced motion is not enabled. Press `Space` to toggle the match timer.
 5. **Victory celebration** — Finish a match by winning two sets. Regular sets require 25 points and a two-point lead. The third set, if played, requires 15 points and a two-point lead. The confetti sequence runs when the second set is won.
 6. **Clear an old Service Worker cache** — In Chrome or Edge, open DevTools, go to **Application → Service Workers**, select **Unregister**, then open **Application → Storage** and choose **Clear site data**. Reload the page. You can also enable **Update on reload** in the Service Workers panel while developing.
+7. **PechaKucha presentation** — Open `docs/demo.html` in full screen while recording. Use its built-in 20 × 20-second timer and collapsible speaker notes to pace the narration.
 
 ## Error Handling
 
