@@ -7,13 +7,13 @@
 ![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?logo=javascript&logoColor=111111)
 
-## Video Demo
+## Interactive Demo Presentation
 
-[Watch the VolleyMaster video demo](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)
+[Open Interactive Demo Presentation](https://raw.githack.com/zhuhaoyu919/VolleyMaster/main/docs/demo.html)
 
-[Interactive Demo Presentation](docs/demo.html)
+[Fallback HTML Preview](https://htmlpreview.github.io/?https://github.com/zhuhaoyu919/VolleyMaster/blob/main/docs/demo.html)
 
-The GitHub web view displays this HTML file as source. To run the interactive presentation locally, clone the repository and double-click `docs/demo.html`, or start a static server from the project root:
+To run the interactive presentation locally, clone the repository and double-click `docs/demo.html`, or start a static server from the project root:
 
 ```bash
 python -m http.server 8000
@@ -21,7 +21,7 @@ python -m http.server 8000
 
 Then open `http://127.0.0.1:8000/docs/demo.html`.
 
-Replace `YOUR_VIDEO_ID` with the public or unlisted CS50 project video before submission.
+If GitHub Pages is enabled for the `main` branch's `/docs` directory, open `https://zhuhaoyu919.github.io/VolleyMaster/demo.html`.
 
 ## Project Overview
 
